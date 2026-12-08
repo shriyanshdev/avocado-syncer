@@ -1,0 +1,62 @@
+{
+  "name": "avocado-desktop",
+  "productName": "Avocado",
+  "version": "1.0.0",
+  "description": "Read-only desktop viewer for Avocado snapshots",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Avocado",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis",
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:calling": "node scripts/calling-smoke.cjs",
+    "lint": "node --check src/main.js && node --check src/calling.js && node --check src/preload.js && node --check src/renderer/app.js",
+    "icon": "node scripts/generate-icon.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.65.2"
+  },
+  "build": {
+    "appId": "com.avocado.desktop",
+    "productName": "Avocado",
+    "artifactName": "Avocado Setup ${version}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json",
+      "!**/*.map",
+      "!**/node_modules/**/{test,__tests__,tests,example,examples}/**"
+    ],
+    "extraResources": [
+      { "from": "../syncer/syncer.py", "to": "syncer/syncer.py" }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Avocado",
+      "artifactName": "Avocado Setup ${version}.${ext}"
+    }
+  }
+}

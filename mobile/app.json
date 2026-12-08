@@ -1,0 +1,83 @@
+{
+  "expo": {
+    "name": "Avocado",
+    "slug": "avocado",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "avocado",
+    "description": "Local-first commitment intelligence. Capture a call, approve the promises, keep your word.",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.avocado.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F7F4EA"
+      },
+      "permissions": [
+        "RECORD_AUDIO",
+        "POST_NOTIFICATIONS",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+      ],
+      "softwareKeyboardLayoutMode": "resize",
+      "allowBackup": false,
+      "predictiveBackGestureEnabled": false
+    },
+    "ios": {
+      "bundleIdentifier": "com.avocado.app",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Avocado records calls only when you start a recording, so it can transcribe the promises you agreed to.",
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      }
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Avocado records calls only when you start a recording, so it can transcribe the promises you agreed to.",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": true
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": "Avocado uses Face ID to protect your provider keys."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1F3D2B",
+          "defaultChannel": "reminders"
+        }
+      ],
+      [
+        "expo-document-picker",
+        {
+          "iCloudContainerEnvironment": "Production"
+        }
+      ],
+      "expo-font",
+      "expo-asset"
+    ],
+    "extra": {
+      "avocado": {
+        "apiVersion": "v1"
+      },
+      "eas": {
+        "projectId": "c6444e38-0c64-41ae-bb5d-f3033a07b592"
+      }
+    }
+  }
+}

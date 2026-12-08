@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Avocado</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="boot-screen" class="boot-screen">
+    <div class="boot-inner">
+      <svg class="avocado-mark spin-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M32 5.5c11.2 0 20 10.2 20 23.3C52 42.5 43.1 58.5 32 58.5S12 42.5 12 28.8C12 15.7 20.8 5.5 32 5.5Z" fill="#2F5A3C" />
+        <path d="M32 12.2c7.9 0 14 8.1 14 17.7 0 9.9-6.1 21.5-14 21.5s-14-11.6-14-21.5c0-9.6 6.1-17.7 14-17.7Z" fill="#F7F4EA" />
+        <ellipse cx="32" cy="35" rx="8" ry="9.2" fill="#B86B4B" />
+        <path d="M32 8.4c3-4.2 8-5.6 12.3-3.4-2.1 5.2-7.4 7.6-12.3 3.4Z" fill="#9DB89A" />
+      </svg>
+      <p>Preparing your snapshot viewer…</p>
+    </div>
+  </div>
+
+  <!-- ---------------------------------------------------------------- -->
+  <!-- Sign in / create account                                         -->
+  <!-- ---------------------------------------------------------------- -->
+  <section id="auth-screen" class="auth-screen hidden" aria-labelledby="auth-title">
+    <aside class="auth-aside">
+      <div class="auth-aside-top">
+        <div class="brand-lockup">
+          <svg class="avocado-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <path d="M32 5.5c11.2 0 20 10.2 20 23.3C52 42.5 43.1 58.5 32 58.5S12 42.5 12 28.8C12 15.7 20.8 5.5 32 5.5Z" fill="#F7F4EA" />
+            <path d="M32 12.2c7.9 0 14 8.1 14 17.7 0 9.9-6.1 21.5-14 21.5s-14-11.6-14-21.5c0-9.6 6.1-17.7 14-17.7Z" fill="#2F5A3C" />
+            <ellipse cx="32" cy="35" rx="8" ry="9.2" fill="#D9A441" />
+            <path d="M32 8.4c3-4.2 8-5.6 12.3-3.4-2.1 5.2-7.4 7.6-12.3 3.4Z" fill="#9DB89A" />
+          </svg>
+          <div>
+            <strong>Avocado</strong>
+            <span>Desktop viewer</span>
+          </div>
+        </div>
+        <h2>Your commitments,<br />gathered in one quiet place.</h2>
+        <p class="aside-lede">Sign in with the same account you use in the Avocado phone app. Snapshots arrive only when you press Sync.</p>
+      </div>
+
+      <ul class="aside-points">
+        <li>
+          <span class="point-dot"></span>
+          <div><strong>Read-only, always</strong><span>Tasks and commitments can only be changed on your phone.</span></div>
+        </li>
+        <li>
+          <span class="point-dot"></span>
+          <div><strong>Kept on your account</strong><span>Refresh tokens are encrypted with your operating system's keystore.</span></div>
+        </li>
+        <li>
+          <span class="point-dot"></span>
+          <div><strong>See what changed</strong><span>Compare any two snapshots and read a human-friendly diff.</span></div>
+        </li>
+      </ul>
+
+      <div class="aside-preview" aria-hidden="true">
+        <div class="preview-head">
+          <span class="preview-pill">Latest snapshot</span>
+          <span class="preview-date">Today</span>
+        </div>
+        <div class="preview-line wide"></div>
+        <div class="preview-line"></div>
+        <div class="preview-cards">
+          <div class="preview-card"><span>Open tasks</span><strong>4</strong></div>
+          <div class="preview-card"><span>Next up</span><strong>10:30</strong></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="auth-main">
+      <div class="auth-card">
+        <div class="auth-mobile-brand">
+          <svg class="avocado-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <path d="M32 5.5c11.2 0 20 10.2 20 23.3C52 42.5 43.1 58.5 32 58.5S12 42.5 12 28.8C12 15.7 20.8 5.5 32 5.5Z" fill="#2F5A3C" />
+            <path d="M32 12.2c7.9 0 14 8.1 14 17.7 0 9.9-6.1 21.5-14 21.5s-14-11.6-14-21.5c0-9.6 6.1-17.7 14-17.7Z" fill="#F7F4EA" />
+            <ellipse cx="32" cy="35" rx="8" ry="9.2" fill="#B86B4B" />
+          </svg>
+          <span>Avocado Desktop</span>
+        </div>
+
+        <h1 id="auth-title">Welcome back</h1>
+        <p id="auth-subtitle" class="auth-subtitle">Sign in to see snapshots from your phone.</p>
+
+        <div class="segmented" role="tablist" aria-label="Account action">
+          <button type="button" id="tab-login" class="seg-btn is-active" data-auth-tab="login" role="tab" aria-selected="true">Sign in</button>
+          <button type="button" id="tab-register" class="seg-btn" data-auth-tab="register" role="tab" aria-selected="false">Create account</button>
+        </div>
+
+        <form id="auth-form" novalidate>
+          <div class="field hidden" id="display-name-field">
+            <label for="auth-display-name">Your name <span class="optional">optional</span></label>
+            <input id="auth-display-name" name="display_name" type="text" autocomplete="name" placeholder="Ada Lovelace" maxlength="80" />
+          </div>
+
+          <div class="field">
+            <label for="auth-email">Email</label>
+            <input id="auth-email" name="email" type="email" autocomplete="username" placeholder="you@example.com" required />
+          </div>
+
+          <div class="field">
+            <label for="auth-password">Password</label>
+            <input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="At least 8 characters" minlength="8" required />
+          </div>
+
+          <div class="field server-field">
+            <label for="auth-server-url">Server URL</label>
+            <div class="inline-input">
+              <input id="auth-server-url" name="server_url" type="url" inputmode="url" placeholder="http://127.0.0.1:8000" spellcheck="false" />
+              <button type="button" id="auth-save-server" class="btn btn-ghost btn-compact">Save</button>
+            </div>
+            <p id="server-hint" class="field-hint">Use the same backend address the phone app synced to.</p>
+          </div>
+
+          <p id="auth-notice" class="form-notice hidden" role="status"></p>
+          <p id="auth-error" class="form-error hidden" role="alert"></p>
+
+          <button type="submit" id="auth-submit" class="btn btn-primary btn-wide">
+            <span class="btn-label">Sign in</span>
+          </button>
+        </form>
+
+        <p class="auth-footnote">Sign in to view snapshots and use the schedule assistant.</p>
+      </div>
+    </main>
+  </section>
+
+  <!-- ---------------------------------------------------------------- -->
+  <!-- Main app shell                                                   -->
+  <!-- ---------------------------------------------------------------- -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="side-brand">
+        <svg class="avocado-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M32 5.5c11.2 0 20 10.2 20 23.3C52 42.5 43.1 58.5 32 58.5S12 42.5 12 28.8C12 15.7 20.8 5.5 32 5.5Z" fill="#2F5A3C" />
+          <path d="M32 12.2c7.9 0 14 8.1 14 17.7 0 9.9-6.1 21.5-14 21.5s-14-11.6-14-21.5c0-9.6 6.1-17.7 14-17.7Z" fill="#F7F4EA" />
+          <ellipse cx="32" cy="35" rx="8" ry="9.2" fill="#B86B4B" />
+          <path d="M32 8.4c3-4.2 8-5.6 12.3-3.4-2.1 5.2-7.4 7.6-12.3 3.4Z" fill="#9DB89A" />
+        </svg>
+        <div class="side-brand-text">
+          <strong>Avocado</strong>
+          <span>Desktop viewer</span>
+        </div>
+      </div>
+
+      <nav id="main-nav" class="nav" aria-label="Sections"></nav>
+
+      <div class="side-foot">
+        <div class="readonly-pill"><span class="lock-dot"></span> Read-only mirror</div>
+        <p>Snapshots are pushed from your phone.</p>
+        <button type="button" class="side-settings" data-view="settings">
+          <span class="side-settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.7a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9c.19.6.74 1 1.38 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"></path></svg>
+          </span>
+          Settings
+        </button>
+        <span id="side-version" class="side-version">Avocado Desktop</span>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-titles">
+          <div class="topbar-eyebrow">Your snapshot</div>
+          <h2 id="page-title">Overview</h2>
+          <div class="topbar-meta">
+            <span id="snapshot-chip" class="chip">No snapshot yet</span>
+            <span class="chip chip-quiet">Read-only</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <label class="snapshot-picker" id="snapshot-picker-wrap" for="snapshot-select">
+            <span>Snapshot</span>
+            <select id="snapshot-select" aria-label="Choose snapshot"></select>
+          </label>
+          <button type="button" id="btn-refresh" class="btn btn-ghost" title="Refresh snapshots">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path></svg>
+            <span class="btn-label">Refresh</span>
+          </button>
+          <button type="button" id="btn-export" class="btn btn-ghost" title="Export the current snapshot as JSON">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="m7 10 5 5 5-5"></path><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path></svg>
+            <span class="btn-label">Export</span>
+          </button>
+          <button type="button" id="btn-signout" class="btn btn-ghost" title="Sign out">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="m16 17 5-5-5-5"></path><path d="M21 12H9"></path></svg>
+            <span class="btn-label">Sign out</span>
+          </button>
+        </div>
+      </header>
+
+      <main id="view-root" class="view-root" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="modal-root"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

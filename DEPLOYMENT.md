@@ -1,0 +1,225 @@
+# Deployment
+
+This guide covers a production deployment of the three pieces:
+
+- `backend/` — Fastify (Node.js) + PostgreSQL, one service.
+- `mobile/` — Android app built with EAS.
+- `desktop/` — Electron viewer packaged for Windows.
+
+The phone remains local-first. Press **Sync now** to upload a snapshot. You can separately enable automatic schedule sync.
+
+## Backend on Render
+
+The root `render.yaml` Blueprint creates a Docker web service and a private managed PostgreSQL database. Both use paid plans in Singapore to keep the service available and avoid the free database's 30-day expiry. Review the plans and region before creating the resources. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render free plan limits](https://render.com/docs/free)
+
+1. Push the source, including `render.yaml`, to a Git repository you can connect to Render. Keep local environment files, API keys, and database files outside the repository.
+2. In Render, select **New → Blueprint**, connect the repository and branch, and deploy the Blueprint. Render provides the private database URL and generates the independent `SECRET_KEY` and `ENCRYPTION_KEY`. Back up the encryption key securely for database restores. The Docker image applies database migrations before startup. [Deploy a Render Blueprint](https://render.com/docs/infrastructure-as-code)
+3. Copy the web service's HTTPS base URL. Open `/api/v1/ready` at that address and check for `"status":"ok"`. The schedule website is available at `/schedule`.
+4. In Android's **Sync** screen and Avocado Desktop's server settings, enter the same HTTPS base URL and sign in to the same Avocado account. If you're moving from a local backend, sign out before changing servers and create the sync account on Render. Phone-local recordings and plans can be uploaded again from the phone.
+5. On the phone, record or import a call and wait for transcription. Select **Sync → Sync now**. On the PC, select **Refresh** and open **Call recordings** to see the synced caller details, timestamps, summaries, and transcripts. Snapshots exclude raw audio and provider credentials.
+
+The Twilio voice listener and Python syncer run in Avocado Desktop. Keep the Twilio webhook pointed at the PC's HTTPS tunnel. Configure Render as the Avocado server URL so the desktop syncer and phone use the same schedule feed.
+
+## 1. Backend with Docker Compose
+
+### Prepare secrets
+
+Copy the production environment template and fill every required value:
+
+```powershell
+Copy-Item .env.production.example .env
+```
+
+Generate independent values:
+
+```powershell
+node -e "console.log('SECRET_KEY=' + require('node:crypto').randomBytes(48).toString('base64url'))"
+node -e "console.log('ENCRYPTION_KEY=' + require('node:crypto').randomBytes(48).toString('base64url'))"
+node -e "console.log('POSTGRES_PASSWORD=' + require('node:crypto').randomBytes(24).toString('base64url'))"
+```
+
+Store `ENCRYPTION_KEY` in a password manager or offline backup. Losing it makes every encrypted snapshot unreadable.
+
+Set `BACKEND_BIND=127.0.0.1` when a reverse proxy on the same host will expose the service. Only use `0.0.0.0` when the network itself is trusted.
+
+### Start
+
+```powershell
+docker compose up -d --build
+docker compose ps
+```
+
+The backend container applies the idempotent schema (`node dist/db/migrate.js`) before starting Fastify. On first boot this creates the schema; on later boots it reconciles it. No Python runtime is required.
+
+Check readiness:
+
+```powershell
+curl.exe http://127.0.0.1:8000/api/v1/ready
+```
+
+Expected:
+
+```json
+{"status":"ok","environment":"production","version":"1.0.0"}
+```
+
+### Reverse proxy and TLS
+
+Expose the backend through HTTPS. Example Caddy configuration:
+
+```caddyfile
+avocado.example.com {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+    }
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+Do not publish port 8000 directly to the internet. The app trusts proxy headers for client IPs, so the proxy must overwrite `X-Forwarded-For`.
+
+The mobile app and desktop app both work through the same HTTPS origin:
+
+```text
+https://avocado.example.com
+```
+
+Android must trust the certificate. Use a public CA such as Let's Encrypt; self-signed certificates are rejected by the app's network stack.
+
+### Database backups
+
+Back up PostgreSQL and the encryption key separately:
+
+```powershell
+docker compose exec db pg_dump -U avocado -Fc avocado > avocado-backup.dump
+```
+
+Restore into a fresh database:
+
+```powershell
+docker compose exec -T db pg_restore -U avocado -d avocado --clean --if-exists < avocado-backup.dump
+```
+
+Test a restore before you need one. Without `ENCRYPTION_KEY`, a restored snapshot is still ciphertext.
+
+### Migrations
+
+```powershell
+docker compose exec backend node dist/db/migrate.js
+docker compose exec db psql -U avocado -d avocado -c "SELECT * FROM schema_meta;"
+```
+
+For local development without Docker, the default SQLite database can still be created with `DB_AUTO_CREATE=true`. Schema changes should be added to `backend/src/db/schema.ts` as idempotent statements.
+
+### Rate limiting
+
+The backend uses an in-process limiter. Run a single Node process, as the provided Docker image does, or enforce additional limits at the proxy. Multiple instances each get their own counters.
+
+## 2. Android with EAS
+
+Install and authenticate the EAS CLI:
+
+```powershell
+cd mobile
+npx eas-cli@latest login
+npx eas-cli@latest init
+```
+
+`eas init` adds the project ID to the app config. Commit that change.
+
+Build an installable preview APK:
+
+```powershell
+npx eas-cli@latest build --platform android --profile preview
+```
+
+Build a Play Store bundle:
+
+```powershell
+npx eas-cli@latest build --platform android --profile production
+npx eas-cli@latest submit --platform android --profile production
+```
+
+The production profile uses `app-bundle`; the preview profile uses `apk`.
+
+Versions are managed locally (`cli.appVersionSource: "local"`). For each release, increment both `expo.version` and `expo.android.versionCode` in `app.json`, then build.
+
+The app has no embedded backend URL. Each user enters the HTTPS backend URL in **Sync → Desktop server URL**.
+
+## 3. Windows desktop
+
+Build with electron-builder:
+
+```powershell
+cd desktop
+npm ci
+npm run dist
+```
+
+Artifacts:
+
+- `desktop/release/Avocado Setup 1.0.0.exe`
+- `desktop/release/win-unpacked/Avocado.exe`
+
+### Code signing
+
+Obtain a Windows code-signing certificate and set the standard electron-builder variables before building:
+
+```powershell
+$env:CSC_LINK = "C:\path\to\certificate.pfx"
+$env:CSC_KEY_PASSWORD = "..."
+npm run dist
+```
+
+Verify:
+
+```powershell
+Get-AuthenticodeSignature ".\release\Avocado Setup 1.0.0.exe" | Format-List Status,SignerCertificate
+```
+
+The build is unsigned until this is configured. SmartScreen will warn on unsigned installers.
+
+### Auto-update
+
+Auto-update is not enabled because it needs release hosting and a signing certificate. To add it:
+
+1. Code-sign the app.
+2. Host installers and update metadata on HTTPS.
+3. Add `electron-updater` and publish configuration.
+4. Test an upgrade from the previous signed version.
+
+Never enable auto-update without signature verification.
+
+## 4. Verification after deployment
+
+```powershell
+# Backend
+curl.exe https://avocado.example.com/api/v1/ready
+cd backend
+npm run build
+npm test
+
+# Desktop
+cd desktop
+$env:AVOCADO_DESKTOP_EXE="$PWD\release\win-unpacked\Avocado.exe"
+npm run smoke
+
+# Mobile
+cd mobile
+npx tsc --noEmit
+npx expo-doctor
+npx expo export --platform android
+```
+
+On a physical phone, complete one full flow: capture, transcribe, extract, approve, press Sync, then sign in on the desktop and confirm the snapshot appears.
+
+## 5. Operations notes
+
+- Snapshots are trimmed to the newest 20 per account. Increase `KEEP_SYNC_SNAPSHOTS` if needed.
+- Passwords can be changed from the desktop Settings dialog or the phone's Sync sheet. Changing a password revokes every refresh token.- Deleting a snapshot in the desktop removes only the server copy; the phone is not modified.
+- Audit logs record auth and sync actions. They do not contain conversation content.
+- If `ENCRYPTION_KEY` must change, plan a migration that decrypts and re-encrypts snapshots while both keys are available.

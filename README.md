@@ -1,37 +1,293 @@
-# Avocado phone assistant
+# Avocado
 
-The Calling panel runs in Avocado Desktop. Twilio transcribes each spoken turn, Gemini answers against your schedule, and ElevenLabs generates the reply audio. Ask about existing entries or add a task, meeting, reminder, or follow-up. Press **1** after Avocado reads back an addition to save it, or **2** to cancel.
+Avocado is a commitment-intelligence app. You capture a call, voice note, WhatsApp export, or pasted conversation on your phone; Avocado extracts the promises inside, asks you to approve them, and turns them into tasks, meetings, reminders, follow-ups, and relationship memory.
 
-## Set it up
+It is **local-first**. The phone stores your plan and conversation history. The Node.js service and Electron desktop app support manual snapshots and an opt-in schedule feed. The backend uses Fastify + TypeScript, supports PostgreSQL, portable schema migrations, encrypted payloads at rest, and a Docker deployment.
 
-1. Update and start the Avocado backend. If schema creation is disabled, run `npm run build` followed by `node dist/db/migrate.js` in `backend/` before starting it.
-2. Install Python 3 on the PC. The desktop app launches the Python syncer and uses only its standard library. Set `AVOCADO_PYTHON` if the `python` command is unavailable.
-3. Set the environment variables below in the PowerShell session where you launch Avocado Desktop. Use the Twilio account Auth Token for webhook verification. Keep the PIN and provider keys private.
+## Repository layout
 
-   | Variable | Value |
-   | --- | --- |
-   | `AVOCADO_VOICE_URL` | The public HTTPS origin of a tunnel or reverse proxy that forwards to `http://127.0.0.1:8790` on the PC |
-   | `TWILIO_AUTH_TOKEN` | Auth Token for the Twilio account that owns the number |
-   | `AVOCADO_CALL_PIN` | Optional private 6–10 digit PIN. Leave it unset to use the allowed caller list without a PIN |
-   | `GEMINI_API_KEY` | Your Gemini API key |
-   | `ELEVENLABS_API_KEY` | Your ElevenLabs API key |
-   | `ELEVENLABS_VOICE_ID` | The voice ID from ElevenLabs |
-   | `AVOCADO_VOICE_PORT` | Optional local listener port. Defaults to `8790` |
-   | `AVOCADO_GEMINI_MODEL` | Optional model. Defaults to `gemini-3.5-flash-lite` |
-   | `AVOCADO_CALL_TIMEZONE` | Optional IANA timezone, such as `Asia/Kolkata`. The synced phone timezone takes precedence |
+```
+Avocado/
+├─ mobile/    Expo + React Native app (Android; local-first)
+├─ backend/   Fastify (Node.js) sync + auth service
+├─ desktop/   Electron desktop viewer (Windows)
+├─ .opencode/ Project-scoped OpenCode skills, including Impeccable
+├─ docker-compose.yml  Production backend + PostgreSQL
+├─ DEPLOYMENT.md       Production deployment guide
+├─ SECURITY.md         Security model and checklist
+└─ PHASES.md           What is delivered and what comes next
+```
 
-   In PowerShell, use the form `$env:AVOCADO_VOICE_URL = 'https://your-tunnel-host'` for each variable. From `desktop/`, launch the app with `npm run start`. The source app also reads the ignored `desktop/.env` file. If an instance is already open, close it first so the new process picks up the variables.
+Snapshots are created only when you press Sync on the phone. The desktop app also hosts an inbound Twilio assistant that answers schedule questions and saves confirmed additions through the Python syncer. See the [phone assistant setup](syncer/README.md).
 
-4. Sign in on the desktop and open **Calling → Phone numbers**. Enter your Twilio number and one allowed caller per line, each with a `+` and country code. Select **Save numbers** and then **Start listening**. Changes to the list apply immediately. Copy the displayed HTTPS webhook and set **A call comes in** on the Twilio number to that URL as a **Webhook**, using **HTTP POST**. Keep the PC awake, the tunnel connected, and Avocado Desktop signed in while accepting calls. [Twilio inbound voice guide](https://www.twilio.com/docs/voice/twiml) · [Twilio webhook signatures](https://www.twilio.com/docs/usage/security#validating-requests)
-5. In the updated Android app, sign in to the same Avocado backend account, then enable **Automatic schedule sync** in **Sync**. Use **Open schedule website** in the desktop panel to visit `/schedule` on that backend and sign in there too.
+## What works
 
-In the desktop panel, **Test a reply** lets you check Gemini and ElevenLabs without making a phone call. It requires the three model and voice settings and uses the saved schedule. [Gemini model docs](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) · [ElevenLabs text-to-speech API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
+### Mobile (`mobile/`)
 
-## How data moves
+- Local accounts/data with Zustand + AsyncStorage; no Supabase and no cloud account.
+- Capture paths:
+  - In-app call recording with a live timer → ElevenLabs Scribe or Fish Audio transcription.
+  - Call-recording folder import: scan recorder files, parse caller name/number from filenames, diarize speakers, mask imported numbers before sending them to the LLM, and include prior calls with the same caller as context.
+  - Audio upload → ElevenLabs Scribe or Fish Audio transcription.
+  - WhatsApp `.zip` / `.txt` export parsing on-device.
+  - Email `.eml` / plain-text import with encoded headers, multipart bodies, and HTML stripped on-device.
+  - Pasted conversation text.
+- Caller filter with three modes: no restrictions, exclude listed numbers, or include only listed numbers. Applies to recorder imports and manual recordings.
+- Saved, deletable call summaries generated by the selected LLM.
+- User-selected LLM extraction: OpenAI, Gemini, Anthropic, Groq, OpenRouter, DeepSeek, Mistral, xAI, or Ollama.
+- Schema-validated suggestions with confidence, ambiguities, and source messages.
+- Explicit review: edit, approve, or reject. Missing required dates block execution.
+- Tasks, meetings, reminders, follow-ups, contacts, assistant chat, local notifications, and JSON export.
+- Add a meeting to the device calendar through the OS share sheet (`.ics`), or export all upcoming meetings.
+- Optional best-effort recursive scan for recorder folders that use one subfolder per contact.
+- Password-encrypted local backup/restore (`.avocado`, AES-256-GCM + PBKDF2-SHA256) for everything except keys, audio, and sync tokens.
+- API keys live in the device keystore (SecureStore) and are never included in sync snapshots or backups.
+- Manual snapshot sync to the desktop backend.
+- Opt-in automatic schedule sync and a view of entries created by the phone assistant.
+- Installable release APK: `Avocado-1.0.0-arm64-v8a-release.apk` (arm64-v8a, debug-signed; rebuild with a production keystore before distributing).
 
-- One Android planner per sync account publishes the current plan while the app is open. It syncs on launch and foregrounding, shortly after a plan edit, and about every 30 seconds while active. Turning it off stops automatic transfers. Previously synced entries remain on the server.
-- Confirmed additions are committed to `schedule.db` in the desktop app's user-data folder. The syncer queues them while the backend is unreachable and retries automatically during a signed-in desktop session after the Calling feature is activated. The panel shows the last sync, pending uploads, and the local schedule. The local SQLite file is readable by the Windows user who owns it.
-- The authenticated website refreshes about every 30 seconds. Call entries also appear under **Plan → Added by phone calls** on Android. The phone keeps a local copy for offline viewing and edits phone-created entries through its existing planner.
-- Twilio processes caller speech. Gemini receives the scheduling question, schedule entries, and recent dialogue. ElevenLabs receives reply text. Desktop keeps dialogue and generated audio temporarily in memory and persists confirmed scheduling details. Calls are turn-based. Twilio speech is the fallback when ElevenLabs is unavailable.
+### Backend (`backend/`)
 
-Run the simulated call and retry check from `desktop/` with `npm run smoke:calling`.
+- Local email/password accounts with JWT access tokens and rotating refresh tokens.
+- Password changes revoke every refresh token.
+- Immutable sync snapshots per user, trimmed to the newest 20.
+- Optional AES-256-GCM snapshot encryption at rest; required in production.
+- Credential-like keys are stripped from incoming snapshots defensively.
+- Snapshot diff API (`GET /api/v1/sync/snapshots/{id}/diff`) for “what changed”.
+- Portable schema migration (`node dist/db/migrate.js`), PostgreSQL, Docker Compose, readiness probe, and multi-stage image.
+- Request IDs, security headers, rate limiting, CORS allow-lists, audit records.
+- Authenticated schedule feed for the phone, desktop, and schedule website at `/schedule`.
+- OpenAPI docs at `/api/docs`.
+
+### Desktop (`desktop/`)
+
+- Electron app for Windows with the soft avocado palette.
+- Sign in with the same local account used on the phone.
+- Overview, tasks, meetings, reminders, follow-ups, people, and snapshot history.
+- Read-only by design; older snapshots can be inspected.
+- “Changes” view compares each snapshot with the previous sync.
+- Change the account password and sign out every device.
+- Export the current snapshot to JSON.
+- Optional Windows notifications for due reminders, follow-ups, and meetings while the viewer is open and signed in.
+- A Calling panel with an inbound Twilio listener, Gemini and ElevenLabs preview, local schedule, and sync status.
+- Refresh tokens are encrypted with the OS keystore (DPAPI on Windows) in the app's user-data folder. If OS encryption is unavailable they are never written to disk.
+- Packaged installer: `desktop/release/Avocado Setup 1.0.0.exe`.
+
+## Prerequisites
+
+- Node.js 22.13+ and npm.
+- Android phone with Expo Go (or an Android development build).
+- Windows for the packaged desktop installer (the Electron app itself is cross-platform).
+- Docker Desktop only if you want the PostgreSQL production stack.
+
+## 1. Backend
+
+From `backend/`:
+
+```powershell
+cd backend
+npm install
+Copy-Item .env.example .env
+```
+
+Edit `backend/.env` and set independent random `SECRET_KEY` and `ENCRYPTION_KEY` values:
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
+
+`DATABASE_URL` defaults to `sqlite://./avocado.db`; `DB_AUTO_CREATE=true` creates the portable schema on startup for development. For production, use PostgreSQL, set `DB_AUTO_CREATE=false`, and apply the schema explicitly:
+
+```powershell
+cd backend
+npm run build
+node dist/db/migrate.js
+```
+
+For production deployment, follow [DEPLOYMENT.md](DEPLOYMENT.md).
+
+Start the service:
+
+```powershell
+cd backend
+npm run dev
+# or: npm run build && npm start
+```
+
+Verify:
+
+- Health: <http://127.0.0.1:8000/api/v1/health>
+- Readiness (includes a database check): <http://127.0.0.1:8000/api/v1/ready>
+- Docs: <http://127.0.0.1:8000/api/docs>
+
+The backend serves the schedule website at `/schedule` alongside its auth, sync, health, and audit APIs.
+
+## 2. Mobile app
+
+```powershell
+cd mobile
+npm install
+npx expo start --android
+```
+
+For a production Android build, use the EAS profiles in `mobile/eas.json`:
+
+```powershell
+cd mobile
+npx eas-cli@latest build --platform android --profile preview
+npx eas-cli@latest build --platform android --profile production
+```
+
+For sideloading on an arm64 phone, the prebuilt `Avocado-1.0.0-arm64-v8a-release.apk` in the repository root is ready. It is debug-signed and arm64-v8a only; use a production keystore for distribution.
+
+In the app's **Settings**:
+
+1. Pick **ElevenLabs Scribe** or **Fish Audio** and paste that provider's API key.
+2. Pick an LLM provider, paste its key, and optionally set a model.
+3. Enter your name and timezone.
+
+Then add a conversation, or press **Record call** in the inbox to record and transcribe one. Extraction runs against the selected LLM directly from the device. In **Settings → Call recording** you can choose **No restrictions**, **Exclude numbers** (skip the listed callers), or **Include numbers** (only transcribe the listed callers). To import calls your phone's recorder already saved, choose **Settings → Call recording folder**; Avocado scans it when you choose it, when the app opens, and when it returns to the foreground, or use **Scan now**. Enable **Scan subfolders** if your recorder uses one folder per contact. Imported caller numbers are sent to the LLM in masked `00…xx` form; the full number stays in the local record for matching.
+
+Use **Inbox → Email** to import a saved `.eml` or plain-text message. In **Plan → Meetings**, **Add to calendar** shares a standards-based `.ics` event to the calendar app on the phone. In **Settings → Your data**, set a backup password to create an encrypted local backup or restore one; this replaces local data after confirmation and never includes API keys.
+
+### Point the phone at the backend
+
+Use your computer's LAN address, not `localhost`:
+
+```text
+http://192.168.1.20:8000
+```
+
+- Android emulator: `http://10.0.2.2:8000`
+- Physical phone: `http://<your-PC-LAN-IP>:8000`
+- Allow TCP port 8000 through Windows Firewall.
+
+Open the **Sync** sheet on the phone, create an account (or sign in), and press Sync in the header. Only that action uploads a snapshot.
+
+## 3. Desktop app
+
+```powershell
+cd desktop
+npm install
+npm start
+```
+
+Sign in with the same email/password created on the phone. The latest snapshot appears after the phone pushes one.
+
+Build the Windows installer:
+
+```powershell
+npm run dist
+```
+
+Outputs:
+
+- Unpacked app: `desktop/release/win-unpacked/Avocado.exe`
+- Installer: `desktop/release/Avocado Setup 1.0.0.exe`
+
+The app is unsigned until a certificate is configured, so Windows SmartScreen may warn on first launch. See [DEPLOYMENT.md](DEPLOYMENT.md#3-windows-desktop) for signing and auto-update notes.
+
+## Sync flow
+
+```text
+Phone (source of truth)
+  │  Settings → Sync → Sync now
+  │  POST /api/v1/sync/push   (Bearer token)
+  ▼
+Fastify service ── SQLite/Postgres snapshot store
+  ▲
+  │  GET /api/v1/sync/latest + /snapshots
+  │
+Desktop app (read-only view)
+```
+
+What is included in a snapshot:
+
+- Conversations and messages, suggestions, tasks, meetings, reminders, follow-ups, contacts, assistant chat.
+- Settings: name, timezone, selected providers, model names.
+- Device metadata.
+
+What is **not** included:
+
+- Any API key or secret.
+- Passwords or refresh tokens.
+- Audio files or raw attachments.
+
+Deleting a snapshot in the desktop history removes it from the server only. The phone and its local data are untouched.
+
+## Privacy and security notes
+
+- The phone is the source of truth. There is no background sync.
+- In-app call recording uses the microphone. Put the call on speakerphone; Android does not let a normal app capture cellular call audio directly. Record only with everyone's consent.
+- Recorded call audio is removed after transcription; only the transcript and summary stay on the phone.
+- LLM and STT calls go directly from the phone to the provider you choose.
+- Desktop refresh tokens are encrypted with the OS keystore; access tokens stay in memory.
+- The backend stores only the explicit snapshot plus account/auth data.
+- Snapshot payloads are encrypted at rest with AES-256-GCM when `ENCRYPTION_KEY` is set, and production refuses to start without it.
+- Snapshots are immutable; edits always happen on the phone and require another sync.
+- Desktop snapshots are immutable. The calling assistant checks Twilio's webhook signature and the allowed caller list. You can also configure a PIN.
+- Password changes revoke every refresh token on every device.
+
+Full details: [SECURITY.md](SECURITY.md).
+
+## Verification
+
+```powershell
+# Mobile
+cd mobile
+npx tsc --noEmit
+npx expo-doctor
+npx expo export --platform android
+npm run smoke          # dates, caller filter modes, WhatsApp, call context, snapshot, email, calendar
+
+# Backend
+cd backend
+npm run typecheck
+npm test
+npm run smoke
+npm run build
+
+# Desktop (requires a local backend and a seeded/demo account)
+cd backend
+npm run seed            # demo@avocado.local / avocado-demo-123
+cd ..\desktop
+npm run smoke
+```
+
+`npm run smoke` in `desktop/` launches the packaged/unpacked app with Playwright and checks login, every view, and settings. Set `AVOCADO_SMOKE_EMAIL` / `AVOCADO_SMOKE_PASSWORD` to use a different account.
+
+## Provider keys
+
+| Provider | Used for | Where to get a key |
+| --- | --- | --- |
+| ElevenLabs | Speech-to-text (`scribe_v1`) | elevenlabs.io |
+| Fish Audio | Speech-to-text (`transcribe-1-pro`) | fish.audio |
+| OpenAI, Gemini, Anthropic, Groq, OpenRouter, DeepSeek, Mistral, xAI | LLM extraction/chat | Provider dashboards |
+| Ollama | Local LLM | Local Ollama server |
+
+Only the selected STT and LLM providers need keys. All keys are entered on the phone.
+
+## Production
+
+- Render backend and managed PostgreSQL: [Render deployment](DEPLOYMENT.md#backend-on-render)
+- Backend + PostgreSQL: [DEPLOYMENT.md](DEPLOYMENT.md#1-backend-with-docker-compose)
+- Android EAS builds: [DEPLOYMENT.md](DEPLOYMENT.md#2-android-with-eas)
+- Windows packaging and code signing: [DEPLOYMENT.md](DEPLOYMENT.md#3-windows-desktop)
+- Security model and checklist: [SECURITY.md](SECURITY.md)
+
+## Current limits
+
+- The desktop app is a viewer, not a second editor.
+- Call recording is in-app and microphone-based; silent cellular-call recording is not supported by Android for a normal app.
+- Importing recorder files requires choosing the folder through Android's Storage Access Framework; Avocado cannot silently read arbitrary storage.
+- Desktop notifications are a read-only mirror: they appear only while the desktop app is open and only for data already synced from the phone.
+- Snapshots are trimmed per account; older ones are deleted server-side.
+- Calendar integration uses an `.ics` file handed to the device's calendar app; there is no Google Calendar or Outlook account connection. Email import reads saved files only; it does not connect to a mailbox. There is no cloud account.
+- Recursive recorder-folder scanning is best effort because Android SAF does not expose a portable "is directory" flag for child documents.
+- The encrypted backup deliberately omits provider keys, audio, and sync tokens; re-enter keys after restoring on a new phone.
+- The Windows installer is unsigned until a certificate is configured, and auto-update is not enabled.
+- Rate limiting is in-process, so run one backend worker or add proxy-level limits.
+- Live STT/LLM provider calls require the user's own API keys.
+
+See [PHASES.md](PHASES.md) for the delivered scope and next steps.

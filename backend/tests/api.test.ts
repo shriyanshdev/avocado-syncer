@@ -1,0 +1,443 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { buildApp } from '../src/app.js';
+import { loadConfig, type AppConfig } from '../src/config.js';
+import { createDatabase, type Database } from '../src/db/index.js';
+
+const workDir = mkdtempSync(join(tmpdir(), 'avocado-api-'));
+let app: FastifyInstance;
+let db: Database;
+let config: AppConfig;
+let counter = 0;
+
+function testConfig(): AppConfig {
+  return loadConfig({
+    ENVIRONMENT: 'test',
+    VERSION: '1.0.0',
+    HOST: '127.0.0.1',
+    PORT: '8000',
+    DATABASE_URL: `sqlite://${join(workDir, 'test.db')}`,
+    DB_AUTO_CREATE: 'true',
+    SECRET_KEY: 'test-secret-key-0123456789-0123456789-abcdef',
+    ENCRYPTION_KEY: 'test-encryption-key-0123456789-abcdef',
+    ACCESS_TOKEN_MINUTES: '15',
+    REFRESH_TOKEN_DAYS: '30',
+    KEEP_SYNC_SNAPSHOTS: '3',
+    SNAPSHOT_MAX_BYTES: String(200_000),
+    RATE_LIMIT_PER_MINUTE: '100000',
+    CORS_ORIGINS: 'http://localhost:8081'
+  });
+}
+
+before(async () => {
+  config = testConfig();
+  db = await createDatabase(config.databaseUrl);
+  app = await buildApp({ config, database: db, logger: false });
+  await app.ready();
+});
+
+after(async () => {
+  if (app) await app.close();
+  if (db) await db.close();
+  rmSync(workDir, { recursive: true, force: true });
+});
+
+interface Session {
+  access_token: string;
+  refresh_token: string;
+  user: { id: string; email: string; display_name: string | null };
+}
+
+async function createAccount(password = 'correct-horse-battery'): Promise<Session> {
+  const email = `user${++counter}-${Date.now()}@example.com`;
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: { email, password, display_name: 'Avocado Tester' }
+  });
+  assert.equal(response.statusCode, 201, response.body);
+  return response.json() as Session;
+}
+
+function auth(session: Session): Record<string, string> {
+  return { authorization: `Bearer ${session.access_token}` };
+}
+
+test('the schedule feed keeps phone edits and confirmed call entries scoped to the signed-in account', async () => {
+  const owner = await createAccount();
+  const other = await createAccount();
+  const base = '/api/v1/schedule';
+  const get = (session: Session) => app.inject({ url: base, headers: auth(session) });
+  const post = (path: string, session: Session, payload: object) =>
+    app.inject({ method: 'POST', url: base + path, headers: auth(session), payload });
+  const mobile = { id: 'task-1', kind: 'task', title: 'Send invoice', detail: '', start: null, end: null, done: false };
+  const call = { ...mobile, id: randomUUID(), kind: 'meeting', title: 'Budget review',
+    start: '2026-12-08T14:00:00Z', end: '2026-12-08T15:00:00Z' };
+  const phone = { account_id: owner.user.id, timezone: 'Asia/Kolkata', items: [mobile] };
+
+  assert.equal((await app.inject({ url: base })).statusCode, 401);
+  assert.equal((await post('/mobile', other, phone)).statusCode, 403);
+  assert.equal((await post('/mobile', owner, phone)).statusCode, 200);
+  assert.equal((await post('/call', owner, { item: { ...call, end: call.start } })).statusCode, 400);
+  assert.equal((await post('/call', owner, { item: call })).statusCode, 204);
+  assert.equal((await post('/call', owner, { item: { ...call, title: 'Duplicate retry' } })).statusCode, 204);
+  assert.deepEqual((await get(owner)).json(), {
+    account_id: owner.user.id,
+    timezone: 'Asia/Kolkata',
+    items: [{ ...mobile, source: 'mobile' }, { ...call, source: 'call' }]
+  });
+  assert.deepEqual((await get(other)).json().items, []);
+  assert.equal((await post('/mobile', owner, { ...phone, items: [] })).statusCode, 200);
+  assert.deepEqual((await get(owner)).json().items, [{ ...call, source: 'call' }]);
+  assert.match((await app.inject({ url: '/schedule' })).body, /Your schedule/);
+});
+
+function snapshotPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    schema_version: 1,
+    exported_at: new Date().toISOString(),
+    user: { name: 'Avocado Tester', timezone: 'Europe/London' },
+    settings: { stt_provider: 'elevenlabs', llm_provider: 'openai', llm_model: 'gpt-4.1-mini' },
+    conversations: [
+      {
+        id: 'c1',
+        title: 'Lunch with Maya',
+        source: 'call',
+        started_at: '2026-01-02T10:00:00Z',
+        transcript: [{ id: 'm1', speaker: 'Maya', text: 'I will send the deck on Friday.', at: '2026-01-02T10:01:00Z' }]
+      }
+    ],
+    suggestions: [],
+    tasks: [{ id: 't1', title: 'Send deck', due_at: '2026-01-05T17:00:00Z', status: 'open' }],
+    meetings: [],
+    reminders: [],
+    followups: [],
+    contacts: [],
+    assistant_messages: [],
+    ...overrides
+  };
+}
+
+async function push(session: Session, payload: Record<string, unknown>) {
+  return app.inject({
+    method: 'POST',
+    url: '/api/v1/sync/push',
+    headers: auth(session),
+    payload: { payload, device: { platform: 'android', app_version: '1.0.0', name: 'Pixel' }, client_version: '1.0.0' }
+  });
+}
+
+test('health and readiness report version and database status', async () => {
+  const health = await app.inject({ method: 'GET', url: '/api/v1/health' });
+  assert.equal(health.statusCode, 200);
+  assert.deepEqual(health.json(), { status: 'ok', environment: 'test', version: '1.0.0' });
+
+  const ready = await app.inject({ method: 'GET', url: '/api/v1/ready' });
+  assert.equal(ready.statusCode, 200);
+  assert.equal(ready.json().status, 'ok');
+
+  const docs = await app.inject({ method: 'GET', url: '/api/docs' });
+  assert.equal(docs.statusCode, 200);
+  assert.match(docs.headers['content-type'] as string, /text\/html/);
+  assert.match(docs.body, /Avocado Sync API/);
+
+  const openapi = await app.inject({ method: 'GET', url: '/api/docs/json' });
+  assert.equal(openapi.statusCode, 200);
+  assert.equal(openapi.json().openapi.startsWith('3.'), true);
+});
+
+test('responses carry request id and security headers', async () => {
+  const response = await app.inject({
+    method: 'GET',
+    url: '/api/v1/health',
+    headers: { 'x-request-id': 'trace-123' }
+  });
+  assert.equal(response.headers['x-request-id'], 'trace-123');
+  assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  assert.equal(response.headers['x-frame-options'], 'DENY');
+  assert.equal(response.headers['referrer-policy'], 'no-referrer');
+});
+
+test('register, login and me use local accounts', async () => {
+  const session = await createAccount();
+  const me = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: auth(session) });
+  assert.equal(me.statusCode, 200);
+  assert.equal(me.json().email, session.user.email);
+
+  const login = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: { email: session.user.email, password: 'correct-horse-battery' }
+  });
+  assert.equal(login.statusCode, 200);
+  assert.ok((login.json() as Session).access_token);
+
+  const duplicate = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: { email: session.user.email, password: 'another-password' }
+  });
+  assert.equal(duplicate.statusCode, 409);
+});
+
+test('auth validation rejects bad input and bad credentials', async () => {
+  const badEmail = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: { email: 'not-an-email', password: 'long-enough-password' }
+  });
+  assert.equal(badEmail.statusCode, 400);
+  assert.match(badEmail.json().detail, /email/i);
+
+  const badLogin = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: { email: 'nobody@example.com', password: 'whatever' }
+  });
+  assert.equal(badLogin.statusCode, 401);
+
+  const anonymous = await app.inject({ method: 'GET', url: '/api/v1/sync/snapshots' });
+  assert.equal(anonymous.statusCode, 401);
+});
+
+test('refresh tokens rotate and replay revokes the whole family', async () => {
+  const session = await createAccount();
+  const first = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/refresh',
+    payload: { refresh_token: session.refresh_token }
+  });
+  assert.equal(first.statusCode, 200);
+  const rotated = first.json() as Session;
+  assert.notEqual(rotated.refresh_token, session.refresh_token);
+
+  const replay = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/refresh',
+    payload: { refresh_token: session.refresh_token }
+  });
+  assert.equal(replay.statusCode, 401);
+
+  const afterReplay = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/refresh',
+    payload: { refresh_token: rotated.refresh_token }
+  });
+  assert.equal(afterReplay.statusCode, 401);
+});
+
+test('changing the password revokes every refresh token', async () => {
+  const session = await createAccount('old-password-123');
+  const changed = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/change-password',
+    headers: auth(session),
+    payload: { current_password: 'old-password-123', new_password: 'new-password-456' }
+  });
+  assert.equal(changed.statusCode, 204);
+
+  const refresh = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/refresh',
+    payload: { refresh_token: session.refresh_token }
+  });
+  assert.equal(refresh.statusCode, 401);
+
+  const oldLogin = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: { email: session.user.email, password: 'old-password-123' }
+  });
+  assert.equal(oldLogin.statusCode, 401);
+
+  const newLogin = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/login',
+    payload: { email: session.user.email, password: 'new-password-456' }
+  });
+  assert.equal(newLogin.statusCode, 200);
+});
+
+test('snapshot push, latest, list and delete', async () => {
+  const session = await createAccount();
+  const recording = {
+    id: 'recording-1',
+    title: 'Lunch with Maya',
+    source: 'recording',
+    started_at: '2026-01-02T10:00:00Z',
+    duration_sec: 125,
+    caller_name: 'Maya',
+    caller_phone: '+12025550100',
+    participants: ['Maya', 'Me'],
+    summary: 'Maya will send the deck.',
+    transcript: [{ id: 'm1', speaker: 'Maya', text: 'I will send the deck.', at: '2026-01-02T10:01:00Z' }]
+  };
+  const pushed = await push(session, snapshotPayload({ conversations: [recording] }));
+  assert.equal(pushed.statusCode, 201, pushed.body);
+  const meta = pushed.json();
+  assert.ok(meta.id);
+  assert.equal(meta.encrypted, true);
+
+  const latest = await app.inject({ method: 'GET', url: '/api/v1/sync/latest', headers: auth(session) });
+  assert.equal(latest.statusCode, 200);
+  const detail = latest.json();
+  assert.equal(detail.id, meta.id);
+  assert.deepEqual(detail.payload.conversations, [recording]);
+  assert.deepEqual(detail.device, {
+    platform: 'android',
+    app_version: '1.0.0',
+    name: 'Pixel',
+    client_version: '1.0.0'
+  });
+
+  const list = await app.inject({ method: 'GET', url: '/api/v1/sync/snapshots', headers: auth(session) });
+  assert.equal(list.statusCode, 200);
+  assert.equal(list.json().snapshots.length, 1);
+
+  const removed = await app.inject({
+    method: 'DELETE',
+    url: `/api/v1/sync/snapshots/${meta.id}`,
+    headers: auth(session)
+  });
+  assert.equal(removed.statusCode, 204);
+
+  const empty = await app.inject({ method: 'GET', url: '/api/v1/sync/latest', headers: auth(session) });
+  assert.equal(empty.statusCode, 404);
+});
+
+test('snapshots are encrypted at rest and credentials are stripped', async () => {
+  const session = await createAccount();
+  const payload = snapshotPayload({
+    settings: {
+      stt_provider: 'elevenlabs',
+      llm_provider: 'openai',
+      openai_api_key: 'sk-live-should-never-be-stored',
+      password: 'hunter2'
+    },
+    nested: { refresh_token: 'secret-token', note: 'keep me' }
+  });
+  const pushed = await push(session, payload);
+  assert.equal(pushed.statusCode, 201);
+  const id = pushed.json().id as string;
+
+  const raw = await db.get<{ payload: string }>('SELECT payload FROM snapshots WHERE id = ?', [id]);
+  assert.ok(raw);
+  assert.ok(raw.payload.startsWith('enc:v1:'));
+  assert.equal(raw.payload.includes('sk-live-should-never-be-stored'), false);
+  assert.equal(raw.payload.includes('Lunch with Maya'), false);
+
+  const latest = await app.inject({ method: 'GET', url: '/api/v1/sync/latest', headers: auth(session) });
+  const stored = latest.json().payload;
+  assert.equal(stored.settings.openai_api_key, undefined);
+  assert.equal(stored.settings.password, undefined);
+  assert.equal(stored.settings.stt_provider, 'elevenlabs');
+  assert.equal(stored.nested.refresh_token, undefined);
+  assert.equal(stored.nested.note, 'keep me');
+});
+
+test('snapshots are isolated per account', async () => {
+  const owner = await createAccount();
+  const other = await createAccount();
+  const pushed = await push(owner, snapshotPayload());
+  const id = pushed.json().id as string;
+
+  const get = await app.inject({
+    method: 'GET',
+    url: `/api/v1/sync/snapshots/${id}`,
+    headers: auth(other)
+  });
+  assert.equal(get.statusCode, 404);
+
+  const del = await app.inject({
+    method: 'DELETE',
+    url: `/api/v1/sync/snapshots/${id}`,
+    headers: auth(other)
+  });
+  assert.equal(del.statusCode, 404);
+});
+
+test('diff reports added, removed and changed paths', async () => {
+  const session = await createAccount();
+  const first = await push(session, snapshotPayload());
+  const firstId = first.json().id as string;
+  const secondPayload = snapshotPayload({
+    tasks: [
+      { id: 't1', title: 'Send the deck today', due_at: '2026-01-05T17:00:00Z', status: 'open' },
+      { id: 't2', title: 'Book lunch', due_at: '2026-01-06T12:00:00Z', status: 'open' }
+    ],
+    reminders: [{ id: 'r1', title: 'Ping Maya', due_at: '2026-01-04T09:00:00Z' }]
+  });
+  const second = await push(session, secondPayload);
+  const secondId = second.json().id as string;
+
+  const diff = await app.inject({
+    method: 'GET',
+    url: `/api/v1/sync/snapshots/${secondId}/diff`,
+    headers: auth(session)
+  });
+  assert.equal(diff.statusCode, 200);
+  const body = diff.json();
+  assert.equal(body.from.id, firstId);
+  assert.equal(body.to.id, secondId);
+  assert.ok(body.changes.some((change: any) => change.path === 'tasks[0].title' && change.kind === 'changed'));
+  assert.ok(body.changes.some((change: any) => change.path === 'tasks[1]' && change.kind === 'added'));
+  assert.ok(body.changes.some((change: any) => change.path === 'reminders[0]' && change.kind === 'added'));
+
+  const explicit = await app.inject({
+    method: 'GET',
+    url: `/api/v1/sync/snapshots/${secondId}/diff?against=${firstId}`,
+    headers: auth(session)
+  });
+  assert.equal(explicit.statusCode, 200);
+  assert.equal(explicit.json().from.id, firstId);
+});
+
+test('snapshot history is trimmed to the newest N', async () => {
+  const session = await createAccount();
+  for (let index = 0; index < 5; index += 1) {
+    const response = await push(session, snapshotPayload({ counter: index }));
+    assert.equal(response.statusCode, 201);
+  }
+  const list = await app.inject({ method: 'GET', url: '/api/v1/sync/snapshots', headers: auth(session) });
+  assert.equal(list.json().snapshots.length, 3);
+  const counters = list.json().snapshots.map((snapshot: any) => snapshot.id);
+  assert.equal(new Set(counters).size, 3);
+});
+
+test('oversized snapshots are rejected', async () => {
+  const session = await createAccount();
+  const response = await push(session, snapshotPayload({ note: 'x'.repeat(250_000) }));
+  assert.equal(response.statusCode, 413);
+});
+
+test('sync payload validation rejects malformed bodies', async () => {
+  const session = await createAccount();
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/sync/push',
+    headers: auth(session),
+    payload: { payload: 'not-an-object' }
+  });
+  assert.equal(response.statusCode, 400);
+});
+
+test('audit log records auth and sync events without content', async () => {
+  const session = await createAccount();
+  await push(session, snapshotPayload());
+  const response = await app.inject({
+    method: 'GET',
+    url: '/api/v1/audit?limit=20',
+    headers: auth(session)
+  });
+  assert.equal(response.statusCode, 200);
+  const actions = response.json().events.map((event: any) => event.action);
+  assert.ok(actions.includes('auth.register'));
+  assert.ok(actions.includes('sync.push'));
+  const serialized = response.body;
+  assert.equal(serialized.includes('Lunch with Maya'), false);
+});
