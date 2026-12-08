@@ -10,7 +10,7 @@ The phone remains local-first. Press **Sync now** to upload a snapshot. You can 
 
 ## Backend on Render
 
-The root `render.yaml` Blueprint creates a Docker web service and a private managed PostgreSQL database. Both use paid plans in Singapore to keep the service available and avoid the free database's 30-day expiry. Review the plans and region before creating the resources. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render free plan limits](https://render.com/docs/free)
+The root `render.yaml` Blueprint creates a free Docker web service and a free private PostgreSQL database in Singapore. The web service sleeps after 15 minutes without traffic, and the first request after idle can take about a minute. The 1 GB database expires after 30 days. Render allows one free PostgreSQL database per workspace. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render free plan limits](https://render.com/docs/free)
 
 1. Push the source, including `render.yaml`, to a Git repository you can connect to Render. Keep local environment files, API keys, and database files outside the repository.
 2. In Render, select **New → Blueprint**, connect the repository and branch, and deploy the Blueprint. Render provides the private database URL and generates the independent `SECRET_KEY` and `ENCRYPTION_KEY`. Back up the encryption key securely for database restores. The Docker image applies database migrations before startup. [Deploy a Render Blueprint](https://render.com/docs/infrastructure-as-code)

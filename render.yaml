@@ -4,7 +4,7 @@ services:
     runtime: docker
     rootDir: backend
     region: singapore
-    plan: 0.5c-512mb
+    plan: free
     healthCheckPath: /api/v1/ready
     envVars:
       - key: ENVIRONMENT
@@ -29,6 +29,6 @@ services:
 databases:
   - name: avocado-postgres
     region: singapore
-    plan: 0.1c-256mb
+    plan: free
     postgresMajorVersion: "17"
     ipAllowList: []
