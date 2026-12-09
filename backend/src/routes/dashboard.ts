@@ -7,14 +7,14 @@ const script = readFileSync(new URL('../../web/avocado.js', import.meta.url), 'u
 const logo = readFileSync(new URL('../../web/logo.svg', import.meta.url), 'utf8');
 const fontFiles = new Map(
   [
-    'barlow-400-latin-ext.woff2', 'barlow-400-latin.woff2',
-    'barlow-500-latin-ext.woff2', 'barlow-500-latin.woff2',
-    'barlow-600-latin-ext.woff2', 'barlow-600-latin.woff2',
-    'barlow-700-latin-ext.woff2', 'barlow-700-latin.woff2',
-    'barlow-condensed-500-latin-ext.woff2', 'barlow-condensed-500-latin.woff2',
-    'barlow-condensed-600-latin-ext.woff2', 'barlow-condensed-600-latin.woff2',
-    'barlow-condensed-700-latin-ext.woff2', 'barlow-condensed-700-latin.woff2'
-  ].map((name) => [name, readFileSync(new URL(`../../web/assets/fonts/${name}`, import.meta.url))])
+    new URL('../../web/assets/fonts/barlow-400-latin-ext.woff2', import.meta.url), new URL('../../web/assets/fonts/barlow-400-latin.woff2', import.meta.url),
+    new URL('../../web/assets/fonts/barlow-500-latin-ext.woff2', import.meta.url), new URL('../../web/assets/fonts/barlow-500-latin.woff2', import.meta.url),
+    new URL('../../web/assets/fonts/barlow-600-latin-ext.woff2', import.meta.url), new URL('../../web/assets/fonts/barlow-600-latin.woff2', import.meta.url),
+    new URL('../../web/assets/fonts/barlow-700-latin-ext.woff2', import.meta.url), new URL('../../web/assets/fonts/barlow-700-latin.woff2', import.meta.url),
+    new URL('../../web/assets/fonts/barlow-condensed-500-latin-ext.woff2', import.meta.url), new URL('../../web/assets/fonts/barlow-condensed-500-latin.woff2', import.meta.url),
+    new URL('../../web/assets/fonts/barlow-condensed-600-latin-ext.woff2', import.meta.url), new URL('../../web/assets/fonts/barlow-condensed-600-latin.woff2', import.meta.url),
+    new URL('../../web/assets/fonts/barlow-condensed-700-latin-ext.woff2', import.meta.url), new URL('../../web/assets/fonts/barlow-condensed-700-latin.woff2', import.meta.url)
+  ].map((url) => [url.pathname.split('/').pop()!, readFileSync(url)])
 );
 
 export function registerDashboardRoutes(app: FastifyInstance, googleSignIn: boolean) {
