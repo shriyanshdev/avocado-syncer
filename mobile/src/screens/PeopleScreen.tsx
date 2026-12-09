@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { Screen } from '../components/Screen';
@@ -74,6 +74,19 @@ export function PeopleScreen() {
       notes: contact.notes,
     });
     setOpen(true);
+  }
+
+  async function callContact(contact: Contact) {
+    const phone = contact.phone.trim();
+    if (!/^\+?[\d\s().-]+$/.test(phone) || !/\d/.test(phone)) {
+      toast.show('This contact needs a valid phone number.', 'warning');
+      return;
+    }
+    try {
+      await Linking.openURL(`tel:${phone.replace(/[\s().-]/g, '')}`);
+    } catch {
+      toast.show('Could not open the phone app.', 'warning');
+    }
   }
 
   function save() {
@@ -165,7 +178,12 @@ export function PeopleScreen() {
                     </Text>
                   </View>
                   <View style={styles.actions}>
-                    <Pressable onPress={() => openEdit(contact)} hitSlop={6} style={styles.actionButton} accessibilityLabel="Edit contact">
+                    {contact.phone.trim() ? (
+                      <Pressable onPress={() => void callContact(contact)} hitSlop={6} style={styles.actionButton} accessibilityRole="button" accessibilityLabel={`Call ${contact.name}`}>
+                        <Ionicons name="call-outline" size={15} color={colors.deep} />
+                      </Pressable>
+                    ) : null}
+                    <Pressable onPress={() => openEdit(contact)} style={styles.actionButton} accessibilityRole="button" accessibilityLabel={`Edit ${contact.name}`}>
                       <Ionicons name="pencil-outline" size={15} color={colors.deep} />
                     </Pressable>
                     <Pressable
@@ -175,9 +193,9 @@ export function PeopleScreen() {
                           { text: 'Delete', style: 'destructive', onPress: () => deleteContact(contact.id) },
                         ])
                       }
-                      hitSlop={6}
                       style={styles.actionButton}
-                      accessibilityLabel="Delete contact"
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete ${contact.name}`}
                     >
                       <Ionicons name="trash-outline" size={15} color={colors.clay} />
                     </Pressable>
@@ -280,11 +298,11 @@ const styles = StyleSheet.create({
   contactBody: { flex: 1, gap: 2 },
   name: { ...text.small, fontFamily: fonts.sansBold, fontSize: 15.5, color: colors.ink },
   subLine: { ...text.tiny, color: colors.muted },
-  actions: { flexDirection: 'row', gap: 4 },
+  actions: { flexDirection: 'row', gap: 8 },
   actionButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: colors.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',

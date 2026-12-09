@@ -21,19 +21,16 @@ export class SyncError extends Error {
 export function normalizeBaseUrl(input: string): string {
   let value = input.trim();
   if (!value) throw new SyncError('Enter your desktop server URL first.');
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(value)) {
-    const parts = value.split('.').map(Number);
-    const [first, second = -1] = parts;
-    if (parts.every((part) => part <= 255) && (first === 10 ||
-        (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168))) {
-      return 'http://' + parts.join('.') + ':' + LOCAL_SYNC_PORT;
-    }
-  }
-  if (!/^https?:\/\//i.test(value)) value = `http://${value}`;
+  if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
   value = value.replace(/\/+$/, '');
   value = value.replace(/\/api\/v1$/i, '');
-  if (!/^https?:\/\/[^\s/]+/i.test(value)) {
+  let url: URL;
+  try { url = new URL(value); } catch {
     throw new SyncError('That does not look like a server URL.');
+  }
+  if (url.username || url.password || url.search || url.hash ||
+      (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {
+    throw new SyncError('Use an HTTPS sync address without credentials, a query, or a fragment.');
   }
   return value;
 }
@@ -81,6 +78,7 @@ async function request<T>(baseUrl: string, path: string, options: RequestOptions
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
+      redirect: 'error',
     });
     if (response.status === 204) return undefined as T;
     const text = await response.text();

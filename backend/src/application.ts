@@ -46,7 +46,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         : randomUUID();
     },
     requestIdHeader: 'x-request-id',
-    trustProxy: config.environment === 'production' && !options.allowPeer
+    trustProxy: options.allowPeer ? false : config.trustedProxies
   });
 
   const allowPeer = options.allowPeer;

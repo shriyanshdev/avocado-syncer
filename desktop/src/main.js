@@ -119,7 +119,7 @@ function normalizeServerUrl(input) {
     throw new Error('Enter the server URL used by your Avocado account.');
   }
   let raw = input.trim();
-  if (!/^https?:\/\//i.test(raw)) raw = `http://${raw}`;
+  if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`;
 
   let url;
   try {
@@ -129,6 +129,9 @@ function normalizeServerUrl(input) {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error('The server URL must start with http:// or https://.');
+  }
+  if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error('Use HTTPS for a sync server on another device.');
   }
   if (url.username || url.password) {
     throw new Error('Do not include credentials in the server URL.');
@@ -318,6 +321,7 @@ async function sendJson(pathname, { method = 'GET', body, token, timeout = REQUE
   let response;
   try {
     response = await fetch(url, {
+      redirect: 'error',
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -581,6 +585,7 @@ function registerIpc() {
   handle('calling:start', async () => calling.start());
   handle('calling:stop', async () => calling.stop());
   handle('calling:sync', async () => calling.sync());
+  handle('calling:call', async ({ number }) => calling.callNumber(requireString(number, 'Phone number')));
   handle('calling:preview', async ({ question }) => calling.preview(requireString(question, 'Question').trim().slice(0, 1200)));
   handle('calling:website', async () => shell.openExternal(config.serverUrl + '/schedule'));
 

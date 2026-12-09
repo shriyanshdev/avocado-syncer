@@ -38,8 +38,8 @@ The installer is unsigned until a code-signing certificate is configured, so Win
 ## First run
 
 1. Run `npm start` from `desktop/`, or open a packaged build with local sync.
-2. Select **Use local sync** and create or sign in to a local sync account. The app displays the phone address on port `8791`.
-3. On the same trusted Wi-Fi, enter that address in Android's **Sync** screen and sign in to the same account.
+2. Select **Use local sync** and create or sign in to a local sync account. Forward an HTTPS tunnel or reverse proxy with a trusted certificate to `http://127.0.0.1:8791` on the PC.
+3. Enter the HTTPS address in Android's **Sync** screen and sign in to the same account.
 4. Sync once from the phone (**Sync → Sync now**). Press **Refresh** in the desktop app.
 
 Snapshots are immutable. Use the snapshot picker in the header to inspect an older sync. **Changes** compares the latest snapshot with the previous one by default; pick any two snapshots to compare something else.

@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Database } from '../db/index.js';
 import type { AppConfig } from '../config.js';
-import { verifyAccessToken } from './jwt.js';
+import { credentialVersion, verifyAccessToken } from './jwt.js';
 
 export interface UserRow {
   id: string;
@@ -45,7 +45,7 @@ export async function requireUser(
     return null;
   }
   const user = await db.get<UserRow>('SELECT * FROM users WHERE id = ?', [claims.sub]);
-  if (!user) {
+  if (!user || claims.credential !== credentialVersion(user.password_hash, config.secretKey)) {
     reply.code(401).send({ detail: 'Account no longer exists.' });
     return null;
   }

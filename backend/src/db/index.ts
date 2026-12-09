@@ -5,6 +5,7 @@ import pg from 'pg';
 
 export type DbValue = string | number | null;
 export type DbRow = Record<string, unknown>;
+type Rotation = { status: 'invalid' } | { status: 'expired' } | { status: 'replay' | 'ok'; userId: string; tokenId: string };
 
 export interface Database {
   readonly kind: 'sqlite' | 'postgres';
@@ -16,6 +17,9 @@ export interface Database {
   run(sql: string, params?: DbValue[]): Promise<void>;
   /** Execute one or more statements with no parameters. */
   exec(sql: string): Promise<void>;
+  rotateToken(hash: string, id: string, newHash: string, now: string, expires: string): Promise<Rotation>;
+  createSessionToken(userId: string, expectedHash: string, id: string, tokenHash: string, expires: string, now: string): Promise<boolean>;
+  changePassword(userId: string, expectedHash: string, passwordHash: string, now: string): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -63,6 +67,50 @@ class SqliteDatabase implements Database {
     this.db.exec(sql);
   }
 
+  async rotateToken(hash: string, id: string, newHash: string, now: string, expires: string): Promise<Rotation> {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const token = this.db.prepare('SELECT id, user_id, revoked_at, expires_at FROM refresh_tokens WHERE token_hash = ?').get(hash) as { id: string; user_id: string; revoked_at: string | null; expires_at: string } | undefined;
+      let result: Rotation;
+      if (!token) result = { status: 'invalid' };
+      else if (token.revoked_at) {
+        this.db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(now, token.user_id);
+        result = { status: 'replay', userId: token.user_id, tokenId: token.id };
+      } else if (token.expires_at <= now) {
+        this.db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?').run(now, token.id);
+        result = { status: 'expired' };
+      } else {
+        this.db.prepare('UPDATE refresh_tokens SET revoked_at = ?, replaced_by = ? WHERE id = ?').run(now, id, token.id);
+        this.db.prepare('INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked_at, replaced_by, created_at) VALUES (?, ?, ?, ?, NULL, NULL, ?)').run(id, token.user_id, newHash, expires, now);
+        result = { status: 'ok', userId: token.user_id, tokenId: token.id };
+      }
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  async createSessionToken(userId: string, expectedHash: string, id: string, tokenHash: string, expires: string, now: string): Promise<boolean> {
+    const result = this.db.prepare('INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked_at, replaced_by, created_at) SELECT ?, id, ?, ?, NULL, NULL, ? FROM users WHERE id = ? AND password_hash = ?').run(id, tokenHash, expires, now, userId, expectedHash);
+    return Number(result.changes) === 1;
+  }
+
+  async changePassword(userId: string, expectedHash: string, passwordHash: string, now: string): Promise<boolean> {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const changed = this.db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND password_hash = ?').run(passwordHash, now, userId, expectedHash);
+      if (!Number(changed.changes)) { this.db.exec('COMMIT'); return false; }
+      this.db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(now, userId);
+      this.db.exec('COMMIT');
+      return true;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   async close(): Promise<void> {
     this.db.close();
   }
@@ -98,6 +146,67 @@ class PostgresDatabase implements Database {
 
   async exec(sql: string): Promise<void> {
     await this.pool.query(sql);
+  }
+
+  async rotateToken(hash: string, id: string, newHash: string, now: string, expires: string): Promise<Rotation> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const owner = await client.query('SELECT user_id FROM refresh_tokens WHERE token_hash = $1', [hash]);
+      if (owner.rows[0]) await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [owner.rows[0].user_id]);
+      const { rows } = await client.query('SELECT id, user_id, revoked_at, expires_at FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE', [hash]);
+      const token = rows[0] as { id: string; user_id: string; revoked_at: string | null; expires_at: string } | undefined;
+      let result: Rotation;
+      if (!token) result = { status: 'invalid' };
+      else if (token.revoked_at) {
+        await client.query('UPDATE refresh_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, token.user_id]);
+        result = { status: 'replay', userId: token.user_id, tokenId: token.id };
+      } else if (token.expires_at <= now) {
+        await client.query('UPDATE refresh_tokens SET revoked_at = $1 WHERE id = $2', [now, token.id]);
+        result = { status: 'expired' };
+      } else {
+        await client.query('UPDATE refresh_tokens SET revoked_at = $1, replaced_by = $2 WHERE id = $3', [now, id, token.id]);
+        await client.query('INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked_at, replaced_by, created_at) VALUES ($1, $2, $3, $4, NULL, NULL, $5)', [id, token.user_id, newHash, expires, now]);
+        result = { status: 'ok', userId: token.user_id, tokenId: token.id };
+      }
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async createSessionToken(userId: string, expectedHash: string, id: string, tokenHash: string, expires: string, now: string): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const user = await client.query('SELECT id FROM users WHERE id = $1 AND password_hash = $2 FOR UPDATE', [userId, expectedHash]);
+      if (user.rowCount) await client.query('INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked_at, replaced_by, created_at) VALUES ($1, $2, $3, $4, NULL, NULL, $5)', [id, userId, tokenHash, expires, now]);
+      await client.query('COMMIT');
+      return Boolean(user.rowCount);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
+  }
+
+  async changePassword(userId: string, expectedHash: string, passwordHash: string, now: string): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const changed = await client.query('UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3 AND password_hash = $4', [passwordHash, now, userId, expectedHash]);
+      if (changed.rowCount) await client.query('UPDATE refresh_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, userId]);
+      await client.query('COMMIT');
+      return Boolean(changed.rowCount);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async close(): Promise<void> {

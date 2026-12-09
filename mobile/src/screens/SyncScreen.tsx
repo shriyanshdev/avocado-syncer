@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { Screen } from '../components/Screen';
@@ -373,16 +373,16 @@ export function SyncScreen() {
           <View style={styles.flex}>
             <Text style={styles.cardTitle}>Desktop sync</Text>
             <Text style={styles.cardCaption}>
-              {signedIn ? 'Sign out to change the sync address.' : 'On the same Wi-Fi, enter the phone address shown in Avocado Desktop.'}
+              {signedIn ? 'Sign out to change the sync address.' : 'Enter the HTTPS address of your sync server or desktop tunnel.'}
             </Text>
           </View>
         </View>
         <Field
-          label="PC address or server URL"
+          label="HTTPS server URL"
           value={serverUrl}
           editable={!checking && !signedIn && !busy}
           onChangeText={setServerUrl}
-          placeholder="192.168.1.20"
+          placeholder="https://sync.example.com"
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
@@ -408,18 +408,22 @@ export function SyncScreen() {
         <Card style={styles.card}>
           <View style={styles.authHeader}>
             <View style={styles.segment}>
-              <Text
+              <Pressable
                 onPress={() => setAuthMode('login')}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: authMode === 'login' }}
                 style={[styles.segmentItem, authMode === 'login' && styles.segmentActive]}
               >
-                Sign in
-              </Text>
-              <Text
+                <Text style={[styles.segmentLabel, authMode === 'login' && styles.segmentLabelActive]}>Sign in</Text>
+              </Pressable>
+              <Pressable
                 onPress={() => setAuthMode('register')}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: authMode === 'register' }}
                 style={[styles.segmentItem, authMode === 'register' && styles.segmentActive]}
               >
-                Create account
-              </Text>
+                <Text style={[styles.segmentLabel, authMode === 'register' && styles.segmentLabelActive]}>Create account</Text>
+              </Pressable>
             </View>
           </View>
           <Text style={styles.cardCaption}>
@@ -695,15 +699,22 @@ const styles = StyleSheet.create({
   },
   segmentItem: {
     flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderRadius: radii.sm,
+  },
+  segmentLabel: {
     textAlign: 'center',
-    paddingVertical: 8,
     borderRadius: radii.sm,
     ...text.tiny,
     fontFamily: fonts.sansBold,
     color: colors.muted,
     overflow: 'hidden',
   },
-  segmentActive: { backgroundColor: colors.surface, color: colors.deep },
+  segmentActive: { backgroundColor: colors.surface },
+  segmentLabelActive: { color: colors.deep },
   accountRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   accountAvatar: {
     width: 40,

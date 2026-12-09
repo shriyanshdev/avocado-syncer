@@ -2,6 +2,8 @@
 
 Avocado is a commitment-intelligence app. You capture a call, voice note, WhatsApp export, or pasted conversation on your phone; Avocado extracts the promises inside, asks you to approve them, and turns them into tasks, meetings, reminders, follow-ups, and relationship memory.
 
+For the Human–AI Interaction challenge, Avocado lets people begin with a conversation instead of filling out a task form. On Android, they can record speech or import a conversation, then review the proposed commitments and their sources. The optional telephone assistant supports spoken schedule questions and asks for keypad confirmation before saving an addition. Calls are turn-based, and AI processing uses the configured providers.
+
 It is **local-first**. The phone stores your plan and conversation history. The Node.js service and Electron desktop app support manual snapshots and an opt-in schedule feed. The backend uses Fastify + TypeScript, supports PostgreSQL, portable schema migrations, encrypted payloads at rest, and a Docker deployment.
 
 ## Repository layout
@@ -19,6 +21,8 @@ Avocado/
 ```
 
 Snapshots are created only when you press Sync on the phone. The desktop app also hosts an inbound Twilio assistant that answers schedule questions and saves confirmed additions through the Python syncer. See the [phone assistant setup](syncer/README.md).
+
+Schedule feeds with more than 100 entries require the updated Android app and desktop syncer. Older clients receive an update-required error rather than a partial schedule; saved entries remain on the server.
 
 ## What works
 
@@ -84,11 +88,11 @@ Snapshots are created only when you press Sync on the phone. The desktop app als
 
 Avocado Desktop runs the local bridge on port `8791` and stores synced data in its Windows profile. From a source checkout, install the build dependencies with `npm --prefix backend ci` and `npm --prefix desktop ci`, then launch with `npm --prefix desktop start`. Packaged desktop builds include the bridge.
 
-1. Connect the PC and phone to the same trusted Wi-Fi. In Avocado Desktop, select **Use local sync** and create or sign in to a local sync account. Allow the app on private networks if Windows Firewall prompts.
-2. In the updated Avocado Android app, open **Sync**, enter the phone address displayed by Desktop, and sign in with the same account. A bare private IPv4 address automatically uses port `8791`. An Android emulator can use `10.0.2.2`.
+1. In Avocado Desktop, select **Use local sync** and create or sign in to a local sync account. Set up an HTTPS tunnel or reverse proxy with a publicly trusted certificate forwarding to `http://127.0.0.1:8791` on the PC. Restrict access to the tunnel where possible.
+2. In the updated Avocado Android app, open **Sync**, enter the tunnel or proxy's HTTPS address, and sign in with the same account.
 3. Tap **Sync now** to send call summaries and transcripts. On Desktop, use **Refresh → Call recordings**. Enable **Automatic schedule sync** on Android to exchange schedule entries while the phone app is open.
 
-Keep Avocado Desktop open while syncing. The local connection uses HTTP over your Wi-Fi, and the bridge encrypts snapshots and schedule payloads on disk. The calling assistant still uses the Python outbox and its configured voice providers.
+Keep Avocado Desktop and the HTTPS tunnel open while syncing. The bridge listens only on the PC and encrypts snapshots and schedule payloads on disk. The calling assistant still uses the Python outbox and its configured voice providers.
 
 ## 1. Backend
 

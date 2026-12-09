@@ -101,7 +101,7 @@ avocado.example.com {
 }
 ```
 
-Do not publish port 8000 directly to the internet. The app trusts proxy headers for client IPs, so the proxy must overwrite `X-Forwarded-For`.
+Do not publish port 8000 directly to the internet. Proxy headers are ignored by default. To use per-client rate limits behind a trusted proxy, set `TRUSTED_PROXIES` to a comma-separated list of its IP addresses or CIDR ranges, and configure the proxy to replace untrusted `X-Forwarded-For` headers. Otherwise the limiter counts requests by the proxy's address. Hosted deployments should also enforce rate limits at the edge.
 
 The mobile app and desktop app both work through the same HTTPS origin:
 

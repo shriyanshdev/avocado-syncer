@@ -395,7 +395,8 @@ function createCalling({ script, database, credentials, refresh, runSync = pytho
     const { callers, twilio } = getNumbers() || config.numbers;
     const from = params.get('From');
     const to = params.get('To');
-    if (!callers.includes(from) || to !== twilio) {
+    const outgoing = params.get('Direction') === 'outbound-api';
+    if (outgoing ? from !== twilio || !callers.includes(to) : !callers.includes(from) || to !== twilio) {
       return twiml('<Reject/>');
     }
     const sid = params.get('CallSid');
@@ -510,7 +511,27 @@ function createCalling({ script, database, credentials, refresh, runSync = pytho
     return { text: answer.text, audio: bytes.toString('base64') };
   }
 
-  return { start, stop, reset, status, sync, preview };
+  async function callNumber(input) {
+    if (!server?.listening || !settings) throw new Error('Start listening before placing a call.');
+    const current = settings;
+    const numbers = getNumbers() || current.numbers;
+    const destination = normalizeCallingNumbers(numbers.twilio, [input]).callers[0];
+    if (!numbers.callers.includes(destination)) throw new Error('Add this number to allowed callers before calling.');
+    const account = process.env.TWILIO_ACCOUNT_SID || '';
+    if (!/^AC[0-9a-f]{32}$/i.test(account)) throw new Error('Set TWILIO_ACCOUNT_SID before placing a call.');
+    const response = await fetch('https://api.twilio.com/2010-04-01/Accounts/' + account + '/Calls.json', {
+      method: 'POST',
+      headers: { Authorization: 'Basic ' + Buffer.from(account + ':' + current.env.TWILIO_AUTH_TOKEN).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ To: destination, From: numbers.twilio, Url: current.origin + '/voice', Method: 'POST' }),
+      redirect: 'error', signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error('Twilio could not place the call. Check the number, account permissions, and calling balance.');
+    const result = await response.json();
+    if (!/^CA[0-9a-f]{32}$/i.test(result.sid || '')) throw new Error('Twilio returned an invalid call response.');
+    return { status: result.status || 'queued' };
+  }
+
+  return { start, stop, reset, status, sync, preview, callNumber };
 }
 
 module.exports = { createCalling, validSignature, proposal, normalizeCallingNumbers };

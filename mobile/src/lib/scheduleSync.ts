@@ -8,6 +8,7 @@ import { authed, normalizeBaseUrl } from './sync';
 interface Feed {
   account_id: string;
   items: ScheduleItem[];
+  next_cursor?: string;
 }
 
 export const useCallScheduleStatus = create<{ status: string }>(() => ({ status: '' }));
@@ -79,8 +80,15 @@ export function useScheduleSync() {
         // Re-publish periodically so a restarted or restored server can recover the phone plan.
         const push = contents !== uploaded || refreshes >= 20;
         const feed = push
-          ? await authed<Feed>(base, '/schedule/mobile', { method: 'POST', body: plan, timeoutMs: 12000 })
-          : await authed<Feed>(base, '/schedule', { timeoutMs: 12000 });
+          ? await authed<Feed>(base, '/schedule/mobile?paged=1', { method: 'POST', body: plan, timeoutMs: 12000 })
+          : await authed<Feed>(base, '/schedule?paged=1', { timeoutMs: 12000 });
+        let cursor = feed.next_cursor;
+        while (cursor) {
+          const page = await authed<Feed>(base, '/schedule?paged=1&cursor=' + encodeURIComponent(cursor), { timeoutMs: 12000 });
+          if (page.account_id !== accountId || page.next_cursor === cursor) throw new Error('Could not load the complete schedule.');
+          feed.items.push(...page.items);
+          cursor = page.next_cursor;
+        }
         if (!active || activeScheduleLink(useStore.getState()) !== link) return;
         if (feed.account_id !== accountId) throw new Error('Sign in again to sync with this account.');
         uploaded = contents;

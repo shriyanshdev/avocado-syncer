@@ -40,7 +40,7 @@ async function main() {
       posted.set(item.id, { ...item, source: 'call' });
       return res.writeHead(204).end();
     }
-    if (req.url !== '/api/v1/schedule') return res.writeHead(404).end();
+    if (req.url !== '/api/v1/schedule?paged=1') return res.writeHead(404).end();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ timezone: 'Asia/Kolkata', items: [mobile, ...posted.values()] }));
   });
@@ -53,11 +53,18 @@ async function main() {
     Object.assign(process.env, {
       AVOCADO_VOICE_URL: origin, AVOCADO_VOICE_PORT: String(port),
       TWILIO_AUTH_TOKEN: secret, AVOCADO_TWILIO_NUMBER: '+12025550100', AVOCADO_CALLER_NUMBER: '+12025550101',
+      TWILIO_ACCOUNT_SID: 'AC' + '1'.repeat(32),
       AVOCADO_CALL_PIN: '', GEMINI_API_KEY: 'mock-key', ELEVENLABS_API_KEY: 'mock-key', ELEVENLABS_VOICE_ID: 'mock-voice'
     });
     let requests = 0;
     const voiced = [];
     global.fetch = async (url, options) => {
+      if (url.startsWith('https://api.twilio.com/')) {
+        assert.equal(options.body.get('To'), process.env.AVOCADO_CALLER_NUMBER);
+        assert.equal(options.body.get('From'), process.env.AVOCADO_TWILIO_NUMBER);
+        assert.equal(options.body.get('Url'), origin + '/voice');
+        return Response.json({ sid: 'CA' + 'e'.repeat(32), status: 'queued' });
+      }
       if (url.startsWith('https://api.elevenlabs.io/')) {
         voiced.push(JSON.parse(options.body).text);
         return new Response('mock-mp3');
@@ -88,6 +95,8 @@ async function main() {
       } : undefined
     });
     assert.ok((await assistant.start()).running);
+    assert.equal((await assistant.callNumber(process.env.AVOCADO_CALLER_NUMBER)).status, 'queued');
+    await assert.rejects(assistant.callNumber('+12025550999'), /allowed callers/);
     await assistant.sync();
     const sid = 'CA' + 'a'.repeat(32);
     async function hook(path, fields = {}, sign = true) {
@@ -123,6 +132,9 @@ async function main() {
     numbers = normalizeCallingNumbers(numbers.twilio, process.env.AVOCADO_CALLER_NUMBER);
     assert.match(await (await hook('/voice', addedCaller)).text(), /<Reject/);
     assert.match(await (await hook('/voice', { To: '+12025550109' })).text(), /<Reject/);
+    const outgoing = { Direction: 'outbound-api', From: process.env.AVOCADO_TWILIO_NUMBER, To: process.env.AVOCADO_CALLER_NUMBER, CallSid: 'CA' + 'c'.repeat(32) };
+    assert.match(await next(await (await hook('/voice', outgoing)).text(), outgoing), /input="speech"/);
+    assert.match(await (await hook('/voice', { ...outgoing, CallSid: 'CA' + 'd'.repeat(32), To: '+12025550199' })).text(), /<Reject/);
     const welcome = await next(await (await hook('/voice')).text());
     assert.match(welcome, /input="speech"/);
     const audio = new URL(welcome.match(/<Play>([^<]+)<\/Play>/)[1]);

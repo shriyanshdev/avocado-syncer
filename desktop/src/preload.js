@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('avocado', {
   startCalls: () => invoke('calling:start'),
   stopCalls: () => invoke('calling:stop'),
   syncSchedule: () => invoke('calling:sync'),
+  callNumber: (number) => invoke('calling:call', { number }),
   previewCall: (question) => invoke('calling:preview', { question }),
   openSchedule: () => invoke('calling:website'),
   setServerUrl: (url) => invoke('config:set-server-url', { url }),

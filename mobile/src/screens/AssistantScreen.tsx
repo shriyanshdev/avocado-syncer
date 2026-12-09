@@ -251,7 +251,7 @@ export function AssistantScreen() {
               <Ionicons name="arrow-up" size={18} color={colors.cream} />
             </Pressable>
           </View>
-          <Text style={styles.disclaimer}>Answers use only what is stored on this phone. Nothing else is sent.</Text>
+          <Text style={styles.disclaimer}>Your question and relevant information from your phone are sent to your selected AI provider.</Text>
         </View>
       </KeyboardAvoidingView>
     </Screen>

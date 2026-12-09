@@ -621,6 +621,9 @@
       '<label class="field" for="voice-caller-numbers">Allowed callers <textarea id="voice-caller-numbers" rows="3" placeholder="One number with country code per line"></textarea></label>',
       '<p class="muted" id="voice-pin-mode"></p>',
       '<button class="btn btn-primary" disabled>Save numbers</button> <span id="voice-numbers-status" role="status"></span></form>',
+      '<form id="voice-call" class="card voice-controls"><h3>Make a call</h3>',
+      '<label class="field" for="voice-call-number">Allowed phone number <input id="voice-call-number" type="tel" autocomplete="tel" placeholder="+12025550101" required></label>',
+      '<button class="btn btn-primary">Call with Avocado</button> <span id="voice-call-status" role="status"></span></form>',
       '<form id="voice-preview" class="card voice-controls"><h3>Test a reply</h3>',
       '<label class="field" for="voice-question">Schedule question <input id="voice-question" maxlength="1200" required placeholder="What’s on my schedule tomorrow?"></label>',
       '<button class="btn btn-primary">Generate voice reply</button><p id="voice-answer" role="status"></p>',
@@ -1437,7 +1440,7 @@
       return 'Use the same sync server on both devices.';
     }
     if (bridge.error) return bridge.error;
-    if (!bridge.phoneUrls.length) return 'Connect this PC to the same Wi-Fi as your phone to see its sync address.';
+    if (!bridge.phoneUrls.length) return 'To sync your phone, forward a trusted HTTPS tunnel or reverse proxy to http://127.0.0.1:8791 and enter its HTTPS address on your phone.';
     return 'On your phone, open Sync and enter one of these addresses: ' + bridge.phoneUrls.join(' or ');
   }
 
@@ -2054,6 +2057,17 @@
       else if (event.target.id === 'password-form') handlePasswordChange(event);
       else if (event.target.id === 'voice-preview') void previewCalling(event);
       else if (event.target.id === 'voice-numbers') void saveCallingNumbers(event);
+      else if (event.target.id === 'voice-call') {
+        event.preventDefault();
+        const form = event.target;
+        const button = form.querySelector('button');
+        const status = $('#voice-call-status');
+        button.disabled = true;
+        status.textContent = 'Starting call…';
+        void api.callNumber($('#voice-call-number').value).then(() => { status.textContent = 'Call requested.'; })
+          .catch((error) => { status.textContent = error.message || 'Could not place the call.'; })
+          .finally(() => { button.disabled = false; });
+      }
     });
 
     $('#snapshot-select').addEventListener('change', async (event) => {

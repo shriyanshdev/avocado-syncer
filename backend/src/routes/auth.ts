@@ -10,16 +10,6 @@ import { publicUser, requireUser, type PublicUser, type UserRow } from '../lib/a
 import { sha256 } from '../lib/crypto.js';
 import { writeAudit } from '../lib/audit.js';
 
-interface RefreshRow {
-  id: string;
-  user_id: string;
-  token_hash: string;
-  expires_at: string;
-  revoked_at: string | null;
-  replaced_by: string | null;
-  created_at: string;
-}
-
 interface SessionResponse {
   access_token: string;
   refresh_token: string;
@@ -76,7 +66,7 @@ async function createSession(
   user: UserRow
 ): Promise<SessionResponse> {
   const { token: accessToken, expiresIn } = await signAccessToken(
-    { id: user.id, email: user.email },
+    user,
     config.secretKey,
     config.accessTokenMinutes
   );
@@ -84,11 +74,11 @@ async function createSession(
   const tokenId = randomUUID();
   const createdAt = nowIso();
   const expiresAt = new Date(Date.now() + config.refreshTokenDays * 86_400_000).toISOString();
-  await db.run(
-    `INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked_at, replaced_by, created_at)
-     VALUES (?, ?, ?, ?, NULL, NULL, ?)`,
-    [tokenId, user.id, sha256(refreshToken), expiresAt, createdAt]
-  );
+  if (!await db.createSessionToken(user.id, user.password_hash, tokenId, sha256(refreshToken), expiresAt, createdAt)) {
+    const error = new Error('Account credentials changed. Please sign in again.') as Error & { statusCode: number };
+    error.statusCode = 401;
+    throw error;
+  }
   return {
     access_token: accessToken,
     refresh_token: refreshToken,
@@ -97,13 +87,6 @@ async function createSession(
     user: publicUser(user),
     ...(user.password_hash === noPassword ? { needs_password: true } : {})
   };
-}
-
-async function revokeAllTokens(db: Database, userId: string): Promise<void> {
-  await db.run('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [
-    nowIso(),
-    userId
-  ]);
 }
 
 export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Database; config: AppConfig }) {
@@ -261,51 +244,34 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Datab
   app.post('/api/v1/auth/refresh', async (request, reply) => {
     const parsed = refreshSchema.safeParse(request.body);
     if (!parsed.success) return invalid(reply, parsed.error);
-    const tokenHash = sha256(parsed.data.refresh_token);
-    const token = await db.get<RefreshRow>('SELECT * FROM refresh_tokens WHERE token_hash = ?', [tokenHash]);
-    if (!token) {
-      return reply.code(401).send({ detail: 'Invalid refresh token.' });
-    }
-
-    if (token.revoked_at) {
-      // A rotated token being replayed is a strong signal of theft. Kill the family.
-      await revokeAllTokens(db, token.user_id);
-      await writeAudit(db, {
-        userId: token.user_id,
-        action: 'auth.refresh_replay',
-        ip: request.ip,
-        metadata: { token_id: token.id }
-      });
-      return reply.code(401).send({ detail: 'Refresh token has already been used.' });
-    }
-
-    if (new Date(token.expires_at).getTime() <= Date.now()) {
-      await db.run('UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?', [nowIso(), token.id]);
-      return reply.code(401).send({ detail: 'Refresh token has expired.' });
-    }
-
-    const user = await db.get<UserRow>('SELECT * FROM users WHERE id = ?', [token.user_id]);
-    if (!user) {
-      return reply.code(401).send({ detail: 'Account no longer exists.' });
-    }
-
     const raw = randomBytes(48).toString('base64url');
     const newId = randomUUID();
     const createdAt = nowIso();
     const expiresAt = new Date(Date.now() + config.refreshTokenDays * 86_400_000).toISOString();
-    await db.run(
-      `INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked_at, replaced_by, created_at)
-       VALUES (?, ?, ?, ?, NULL, NULL, ?)`,
-      [newId, user.id, sha256(raw), expiresAt, createdAt]
-    );
-    await db.run('UPDATE refresh_tokens SET revoked_at = ?, replaced_by = ? WHERE id = ?', [
-      createdAt,
-      newId,
-      token.id
-    ]);
+    const user = await db.get<UserRow>('SELECT users.* FROM users JOIN refresh_tokens ON refresh_tokens.user_id = users.id WHERE refresh_tokens.token_hash = ?', [sha256(parsed.data.refresh_token)]);
+    const rotation = await db.rotateToken(sha256(parsed.data.refresh_token), newId, sha256(raw), createdAt, expiresAt);
+    if (rotation.status === 'invalid') {
+      return reply.code(401).send({ detail: 'Invalid refresh token.' });
+    }
+    if (rotation.status === 'replay') {
+      await writeAudit(db, {
+        userId: rotation.userId,
+        action: 'auth.refresh_replay',
+        ip: request.ip,
+        metadata: { token_id: rotation.tokenId }
+      });
+      return reply.code(401).send({ detail: 'Refresh token has already been used.' });
+    }
+
+    if (rotation.status === 'expired') {
+      return reply.code(401).send({ detail: 'Refresh token has expired.' });
+    }
+    if (!user) {
+      return reply.code(401).send({ detail: 'Account no longer exists.' });
+    }
 
     const access = await signAccessToken(
-      { id: user.id, email: user.email },
+      user,
       config.secretKey,
       config.accessTokenMinutes
     );
@@ -349,12 +315,9 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Datab
       return reply.code(400).send({ detail: 'Current password is incorrect.' });
     }
     const passwordHash = await hashPassword(parsed.data.new_password);
-    await db.run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [
-      passwordHash,
-      nowIso(),
-      user.id
-    ]);
-    await revokeAllTokens(db, user.id);
+    if (!await db.changePassword(user.id, user.password_hash, passwordHash, nowIso())) {
+      return reply.code(409).send({ detail: 'Password changed during this request. Sign in again.' });
+    }
     await writeAudit(db, { userId: user.id, action: 'auth.password_changed', ip: request.ip });
     return reply.code(204).send();
   });

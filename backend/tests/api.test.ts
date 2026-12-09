@@ -67,7 +67,7 @@ test('Google sign-in creates new accounts and requires an explicit link for exis
   const setPassword = () => googleApp.inject({ method: 'POST', url: '/api/v1/auth/set-password',
     headers: { authorization: `Bearer ${newSession.access_token}` }, payload: { new_password: newPassword } });
   assert.equal((await setPassword()).statusCode, 204);
-  assert.equal((await setPassword()).statusCode, 409);
+  assert.equal((await setPassword()).statusCode, 401);
   const passwordLogin = await googleApp.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: newEmail, password: newPassword } });
   assert.equal(passwordLogin.statusCode, 200);
   assert.equal(passwordLogin.json().user.id, newSession.user.id);
@@ -168,6 +168,32 @@ test('the schedule feed keeps phone edits and confirmed call entries scoped to t
   assert.equal((await post('/mobile', owner, { ...phone, items: [] })).statusCode, 200);
   assert.deepEqual((await get(owner)).json().items, [{ ...call, source: 'call' }]);
   assert.match((await app.inject({ url: '/schedule' })).body, /Avocado Sync/);
+});
+
+test('large schedules are paged without losing call entries', async () => {
+  const session = await createAccount();
+  const item = { kind: 'task', title: 'Follow up', detail: '', start: null, end: null, done: false };
+  const ids = Array.from({ length: 205 }, () => randomUUID());
+  for (const id of ids) {
+    const response = await app.inject({ method: 'POST', url: '/api/v1/schedule/call', headers: auth(session), payload: { item: { ...item, id } } });
+    assert.equal(response.statusCode, 204);
+  }
+  const mobileIds = Array.from({ length: 101 }, (_, index) => `mobile-${index}`);
+  const push = await app.inject({ method: 'POST', url: '/api/v1/schedule/mobile?paged=1', headers: auth(session),
+    payload: { account_id: session.user.id, timezone: 'UTC', items: mobileIds.map((id) => ({ ...item, id })) } });
+  assert.equal(push.statusCode, 200);
+  assert.equal((await app.inject({ url: '/api/v1/schedule', headers: auth(session) })).statusCode, 413);
+  const found: string[] = [];
+  let cursor = '';
+  do {
+    const response = await app.inject({ url: '/api/v1/schedule?paged=1' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), headers: auth(session) });
+    assert.equal(response.statusCode, 200);
+    const page = response.json();
+    assert.ok(page.items.length <= 100);
+    found.push(...page.items.map((entry: { id: string }) => entry.id));
+    cursor = page.next_cursor || '';
+  } while (cursor);
+  assert.deepEqual(found.sort(), [...ids, ...mobileIds].sort());
 });
 
 test('the dashboard shell is public while sync data requires an account', async () => {
@@ -338,6 +364,26 @@ test('refresh tokens rotate and replay revokes the whole family', async () => {
   assert.equal(afterReplay.statusCode, 401);
 });
 
+test('concurrent use of a refresh token allows one rotation and revokes the replacement', async () => {
+  const session = await createAccount();
+  const refresh = () => app.inject({ method: 'POST', url: '/api/v1/auth/refresh', payload: { refresh_token: session.refresh_token } });
+  const responses = await Promise.all([refresh(), refresh()]);
+  assert.deepEqual(responses.map((response) => response.statusCode).sort(), [200, 401]);
+  const replacement = responses.find((response) => response.statusCode === 200)!.json().refresh_token;
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/auth/refresh', payload: { refresh_token: replacement } })).statusCode, 401);
+});
+
+test('a stale password cannot create a session or overwrite a newer password', async () => {
+  const session = await createAccount('old-password-123');
+  const old = await db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', [session.user.id]);
+  assert.ok(old);
+  const now = new Date().toISOString();
+  assert.equal(await db.changePassword(session.user.id, old.password_hash, 'new-test-hash', now), true);
+  assert.equal(await db.createSessionToken(session.user.id, old.password_hash, randomUUID(), randomUUID(), now, now), false);
+  assert.equal(await db.changePassword(session.user.id, old.password_hash, 'overwritten-hash', now), false);
+  assert.equal((await db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', [session.user.id]))?.password_hash, 'new-test-hash');
+});
+
 test('changing the password revokes every refresh token', async () => {
   const session = await createAccount('old-password-123');
   const changed = await app.inject({
@@ -347,6 +393,7 @@ test('changing the password revokes every refresh token', async () => {
     payload: { current_password: 'old-password-123', new_password: 'new-password-456' }
   });
   assert.equal(changed.statusCode, 204);
+  assert.equal((await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: auth(session) })).statusCode, 401);
 
   const refresh = await app.inject({
     method: 'POST',

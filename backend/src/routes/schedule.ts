@@ -44,22 +44,36 @@ export async function registerScheduleRoutes(app: FastifyInstance, { db, config 
     return JSON.parse(decryptPayload(value, config.encryptionKey).toString('utf8')) as T;
   }
 
-  async function feed(userId: string) {
-    const rows = await db.all<{ source_id: string; payload: string }>(
-      'SELECT source_id, payload FROM schedule_feeds WHERE user_id = ?', [userId]
+  async function feed(userId: string, cursor = '') {
+    const mobile = await db.get<{ payload: string }>(
+      'SELECT payload FROM schedule_feeds WHERE user_id = ? AND source_id = ?', [userId, 'mobile']
     );
-    const mobile = rows.find((row) => row.source_id === 'mobile');
     const plan = mobile ? unpack<Phone>(mobile.payload) : { timezone: null, items: [] };
-    const items = [
-      ...plan.items.map((item) => ({ ...item, source: 'mobile' })),
-      ...rows.filter((row) => row.source_id !== 'mobile').map((row) => ({ ...unpack<Entry>(row.payload), source: 'call' }))
-    ];
-    return { account_id: userId, timezone: plan.timezone, items };
+    const offset = cursor.startsWith('m:') ? Number(cursor.slice(2)) : cursor ? plan.items.length : 0;
+    const items = plan.items.slice(offset, offset + 100).map((item) => ({ ...item, source: 'mobile' as const }));
+    if (offset + items.length < plan.items.length) {
+      return { account_id: userId, timezone: plan.timezone, items, next_cursor: `m:${offset + items.length}` };
+    }
+    const after = cursor.startsWith('c:') ? cursor.slice(2) : '';
+    const remaining = 100 - items.length;
+    const rows = await db.all<{ source_id: string; payload: string }>(
+      'SELECT source_id, payload FROM schedule_feeds WHERE user_id = ? AND source_id <> ? AND source_id > ? ORDER BY source_id LIMIT ?',
+      [userId, 'mobile', after, remaining + 1]
+    );
+    const calls = rows.slice(0, remaining).map((row) => ({ ...unpack<Entry>(row.payload), source: 'call' as const }));
+    const next = rows.length > remaining ? `c:${calls.length ? rows[remaining - 1]!.source_id : after}` : null;
+    return { account_id: userId, timezone: plan.timezone, items: [...items, ...calls], ...(next !== null ? { next_cursor: next } : {}) };
   }
 
-  app.get('/api/v1/schedule', async (request, reply) => {
+  const query = z.object({ paged: z.literal('1').optional(), cursor: z.string().regex(/^(?:m:(?:0|[1-9]\d{0,3})|c:(?:[0-9a-f-]{36})?)$/i).optional() });
+  app.get<{ Querystring: { paged?: string; cursor?: string } }>('/api/v1/schedule', async (request, reply) => {
     const user = await requireUser(request, reply, db, config);
-    if (user) return feed(user.id);
+    if (!user) return;
+    const parsed = query.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ detail: 'Invalid schedule cursor.' });
+    const page = await feed(user.id, parsed.data.cursor);
+    if (!parsed.data.paged && page.next_cursor !== undefined) return reply.code(413).send({ detail: 'Schedule is too large. Update your app to load it in pages.' });
+    return page;
   });
 
   app.post('/api/v1/schedule/mobile', async (request, reply) => {
@@ -76,7 +90,11 @@ export async function registerScheduleRoutes(app: FastifyInstance, { db, config 
       `INSERT INTO schedule_feeds (user_id, source_id, payload) VALUES (?, ?, ?)
        ON CONFLICT (user_id, source_id) DO UPDATE SET payload = excluded.payload`, [user.id, 'mobile', payload]
     );
-    return feed(user.id);
+    const page = await feed(user.id);
+    const parsedQuery = query.safeParse(request.query);
+    if (!parsedQuery.success) return reply.code(400).send({ detail: 'Invalid schedule cursor.' });
+    if (!parsedQuery.data.paged && page.next_cursor !== undefined) return reply.code(413).send({ detail: 'Schedule saved. Update your app to load it in pages.' });
+    return page;
   });
 
   app.post('/api/v1/schedule/call', async (request, reply) => {

@@ -23,7 +23,7 @@ Avocado is local-first. The phone stores and edits its plan. The Node.js backend
 
 - Passwords are hashed with scrypt (N=16384, r=8, p=1, 64-byte derived key) and compared in constant time.
 - Access tokens are HS256 JWTs valid for 15 minutes. Refresh tokens are 384-bit random values, stored only as hashes, rotated on every use, and reuse revokes the whole token family.
-- Changing a password revokes every refresh token for the account.
+- Changing a password immediately invalidates existing access tokens and revokes every refresh token for the account.
 - Snapshots are scoped to their owner. Cross-account reads/deletes return 404.
 - Incoming snapshots are recursively stripped of credential-like keys (`api_key`, `secret`, `token`, `password`, `authorization`, `credential`, `private_key`, `session`, `cookie`) before storage.
 - Payloads are encrypted with AES-256-GCM and a random 96-bit IV. Production refuses to start without `SECRET_KEY` and `ENCRYPTION_KEY`.

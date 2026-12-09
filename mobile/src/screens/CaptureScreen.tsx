@@ -384,7 +384,7 @@ export function CaptureScreen({ initialMode }: { initialMode?: Mode }) {
   return (
     <Screen
       title="Bring in a conversation"
-      subtitle="Upload audio, import a chat or email, or paste a conversation. Everything is processed on this phone with your keys."
+      subtitle="Import audio, a chat, email, or pasted conversation. AI processing uses your selected providers."
       onBack={handleBack}
     >
       <View style={styles.modeRow}>
@@ -538,7 +538,7 @@ export function CaptureScreen({ initialMode }: { initialMode?: Mode }) {
               <Text style={styles.previewText} numberOfLines={4}>
                 {email.messages[0]?.text}
               </Text>
-              <Text style={styles.note}>The message body is analyzed on-device. Open attachments in your mail app.</Text>
+              <Text style={styles.note}>The message is parsed on-device. AI analysis uses your selected provider. Open attachments in your mail app.</Text>
             </View>
           ) : null}
         </Card>

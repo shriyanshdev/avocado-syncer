@@ -109,6 +109,18 @@ function renew(generation) {
   return work;
 }
 
+async function scheduleFeed() {
+  const feed = await api('schedule?paged=1');
+  let cursor = feed.next_cursor;
+  while (cursor) {
+    const page = await api('schedule?paged=1&cursor=' + encodeURIComponent(cursor));
+    if (page.account_id !== feed.account_id || page.next_cursor === cursor) throw new Error('Could not load the complete schedule.');
+    feed.items.push(...page.items);
+    cursor = page.next_cursor;
+  }
+  return feed;
+}
+
 function list(container, entries, render, empty) {
   if (!entries.length) {
     container.replaceChildren(element('p', empty, 'empty'));
@@ -306,7 +318,7 @@ async function reload(quiet = false) {
   byId('refresh').disabled = true;
   if (!quiet) byId('sync-status').textContent = 'Loading the latest sync…';
   try {
-    const [plan, history] = await Promise.all([api('schedule'), api('sync/snapshots')]);
+    const [plan, history] = await Promise.all([scheduleFeed(), api('sync/snapshots')]);
     if (generation !== state.generation) return;
     state.items = (Array.isArray(plan.items) ? plan.items : [])
       .sort((a, b) => Number(a.done) - Number(b.done) ||

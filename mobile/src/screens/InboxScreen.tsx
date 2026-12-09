@@ -102,7 +102,7 @@ export function InboxScreen() {
         </Text>
         <View style={styles.heroRule}>
           <View style={styles.heroRuleLine} />
-          <Text style={styles.heroRuleText}>On-device · Consent first</Text>
+          <Text style={styles.heroRuleText}>Your conversation · Consent first</Text>
           <View style={styles.heroRuleLine} />
         </View>
         <View style={[styles.heroActions, narrow && styles.heroActionsNarrow]}>
@@ -211,7 +211,7 @@ export function InboxScreen() {
       <View style={styles.footer}>
         <Ionicons name="lock-closed-outline" size={11} color={colors.faint} />
         <Text style={styles.footerNote}>
-          Everything stays on this phone. Nothing is uploaded until you press Sync.
+          Your plan stays on this phone. Transcription and AI requests use your selected providers; sync is optional.
         </Text>
       </View>
     </Screen>

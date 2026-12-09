@@ -24,6 +24,7 @@ const envSchema = z.object({
   KEEP_SYNC_SNAPSHOTS: z.coerce.number().int().min(1).max(500).default(20),
   SNAPSHOT_MAX_BYTES: z.coerce.number().int().min(1024).default(8 * 1024 * 1024),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(120),
+  TRUSTED_PROXIES: z.string().default(''),
   CORS_ORIGINS: z.string().default('http://localhost:8081,http://127.0.0.1:8081')
 });
 
@@ -43,6 +44,7 @@ export interface AppConfig {
   snapshotMaxBytes: number;
   apiResponseMaxBytes: number | null;
   rateLimitPerMinute: number;
+  trustedProxies: string[];
   corsOrigins: string[];
 }
 
@@ -88,6 +90,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     snapshotMaxBytes: hosted ? Math.min(value.SNAPSHOT_MAX_BYTES, HOSTED_PAYLOAD_LIMIT) : value.SNAPSHOT_MAX_BYTES,
     apiResponseMaxBytes: hosted ? HOSTED_PAYLOAD_LIMIT + 100_000 : null,
     rateLimitPerMinute: value.RATE_LIMIT_PER_MINUTE,
+    trustedProxies: value.TRUSTED_PROXIES.split(',').map((value) => value.trim()).filter(Boolean),
     corsOrigins: value.CORS_ORIGINS.split(',')
       .map((origin) => origin.trim())
       .filter(Boolean)

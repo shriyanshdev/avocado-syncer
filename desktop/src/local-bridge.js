@@ -3,7 +3,6 @@
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs/promises');
 const { isIP } = require('node:net');
-const { networkInterfaces } = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -17,12 +16,6 @@ function isLocalPeer(address) {
   const [first, second] = ip.split('.').map(Number);
   return first === 127 || first === 10 || (first === 172 && second >= 16 && second <= 31) ||
     (first === 192 && second === 168);
-}
-
-function phoneUrls(port) {
-  return [...new Set(Object.values(networkInterfaces()).flat()
-    .filter((entry) => entry?.family === 'IPv4' && !entry.internal && isLocalPeer(entry.address))
-    .map((entry) => 'http://' + entry.address + ':' + port))];
 }
 
 async function bridgeKeys(directory, database) {
@@ -57,7 +50,7 @@ function createLocalBridge({ backend, directory, port = BRIDGE_PORT }) {
     return {
       running, error,
       desktopUrl: 'http://127.0.0.1:' + activePort,
-      phoneUrls: running ? phoneUrls(activePort) : []
+      phoneUrls: []
     };
   }
 
@@ -81,7 +74,7 @@ function createLocalBridge({ backend, directory, port = BRIDGE_PORT }) {
       });
       const instance = await buildApp({ config, logger: false, allowPeer: isLocalPeer });
       try {
-        await instance.listen({ host: '0.0.0.0', port });
+        await instance.listen({ host: '127.0.0.1', port });
       } catch (caught) {
         await instance.close();
         throw caught;

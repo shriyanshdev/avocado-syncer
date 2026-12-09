@@ -7,6 +7,7 @@ import sys
 from contextlib import closing
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import quote
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -59,7 +60,15 @@ def update(connection, config):
                     cached["items"].append(saved)
                     connection.execute("INSERT OR REPLACE INTO feed VALUES (?, ?)", (account, json.dumps(cached)))
                     connection.execute("DELETE FROM pending WHERE account = ? AND id = ?", (account, entry_id))
-            remote = request(config, "")
+            remote = request(config, "?paged=1")
+            cursor = remote.get("next_cursor")
+            while cursor:
+                page = request(config, "?paged=1&cursor=" + quote(cursor, safe=""))
+                if page.get("account_id") != remote.get("account_id") or page.get("next_cursor") == cursor:
+                    raise ValueError("Could not load the complete schedule")
+                remote["items"].extend(page["items"])
+                cursor = page.get("next_cursor")
+            remote.pop("next_cursor", None)
             with connection:
                 connection.execute("INSERT OR REPLACE INTO feed VALUES (?, ?)", (account, json.dumps(remote)))
             status = 200
