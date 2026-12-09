@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { Ionicons } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
 import {
   Fraunces_400Regular,
@@ -91,9 +90,7 @@ export default function App() {
         </ErrorBoundary>
       ) : (
         <View style={styles.splash}>
-          <View style={styles.logo}>
-            <Ionicons name="leaf" size={36} color={colors.gold} />
-          </View>
+          <Image source={require('./assets/logo.png')} style={styles.logo} resizeMode="contain" accessibilityIgnoresInvertColors accessible={false} />
           <Text style={styles.wordmark}>Avocado</Text>
           <Text style={styles.tagline}>Promises, kept.</Text>
           <ActivityIndicator color={colors.sage} style={styles.spinner} />
@@ -113,12 +110,7 @@ const styles = StyleSheet.create({
   logo: {
     width: 96,
     height: 96,
-    borderRadius: 34,
-    backgroundColor: colors.deep,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: spacing.xl,
-    transform: [{ rotate: '-4deg' }],
   },
   wordmark: {
     ...text.display,

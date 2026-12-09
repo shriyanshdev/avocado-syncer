@@ -8,6 +8,11 @@
     "scheme": "avocado",
     "description": "Local-first commitment intelligence. Capture a call, approve the promises, keep your word.",
     "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F7F4EA"
+    },
     "android": {
       "package": "com.avocado.app",
       "versionCode": 1,

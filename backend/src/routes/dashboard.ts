@@ -16,7 +16,7 @@ export function registerDashboardRoutes(app: FastifyInstance, googleSignIn: bool
     .header('Cache-Control', 'no-store')
     .header('Referrer-Policy', googleSignIn ? 'strict-origin-when-cross-origin' : 'no-referrer')
     .header('Cross-Origin-Opener-Policy', googleSignIn ? 'same-origin-allow-popups' : 'same-origin')
-    .header('Content-Security-Policy', `default-src 'none'; script-src 'self'${scripts}; style-src 'self'${stylesheets}; font-src 'self' data:; connect-src 'self'${googleConnections}; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`)
+    .header('Content-Security-Policy', `default-src 'none'; script-src 'self'${scripts}; style-src 'self'${stylesheets}; img-src 'self'; font-src 'self' data:; connect-src 'self'${googleConnections}; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`)
     .type('text/html; charset=utf-8')
     .send(content);
   const page = (_request: unknown, reply: FastifyReply) => sendPage(reply, pageHtml);

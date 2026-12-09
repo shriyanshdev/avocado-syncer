@@ -570,7 +570,7 @@
     let inner;
     if (state.loadingInitial && !state.current) {
       inner = `<div class="card empty">
-        <div class="empty-mark"><svg class="avocado-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5.5c11.2 0 20 10.2 20 23.3C52 42.5 43.1 58.5 32 58.5S12 42.5 12 28.8C12 15.7 20.8 5.5 32 5.5Z" fill="#2F5A3C"></path><path d="M32 12.2c7.9 0 14 8.1 14 17.7 0 9.9-6.1 21.5-14 21.5s-14-11.6-14-21.5c0-9.6 6.1-17.7 14-17.7Z" fill="#F7F4EA"></path><ellipse cx="32" cy="35" rx="8" ry="9.2" fill="#B86B4B"></ellipse></svg></div>
+        <div class="empty-mark"><img class="avocado-mark" src="logo.svg" alt="" aria-hidden="true"></div>
         <h3>Gathering your snapshots</h3>
         <p>Looking for the latest sync from your phone…</p>
         <div class="loading-line loading-line-short" aria-hidden="true"></div>
@@ -754,7 +754,7 @@
 
   function noSnapshotState(title, copy) {
     return `<div class="card empty">
-      <div class="empty-mark"><svg class="avocado-mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5.5c11.2 0 20 10.2 20 23.3C52 42.5 43.1 58.5 32 58.5S12 42.5 12 28.8C12 15.7 20.8 5.5 32 5.5Z" fill="#2F5A3C"></path><path d="M32 12.2c7.9 0 14 8.1 14 17.7 0 9.9-6.1 21.5-14 21.5s-14-11.6-14-21.5c0-9.6 6.1-17.7 14-17.7Z" fill="#F7F4EA"></path><ellipse cx="32" cy="35" rx="8" ry="9.2" fill="#B86B4B"></ellipse><path d="M32 8.4c3-4.2 8-5.6 12.3-3.4-2.1 5.2-7.4 7.6-12.3 3.4Z" fill="#9DB89A"></path></svg></div>
+      <div class="empty-mark"><img class="avocado-mark" src="logo.svg" alt="" aria-hidden="true"></div>
       <h3>${esc(title)}</h3>
       <p>${esc(copy)}</p>
       <p class="muted">Open the Avocado app on your phone, then press <strong>Sync</strong> to send a snapshot.</p>
@@ -837,12 +837,7 @@
           </div>
         </div>
         <div class="hero-art" aria-hidden="true">
-          <svg class="avocado-mark" viewBox="0 0 64 64">
-            <path d="M32 5.5c11.2 0 20 10.2 20 23.3C52 42.5 43.1 58.5 32 58.5S12 42.5 12 28.8C12 15.7 20.8 5.5 32 5.5Z" fill="#2F5A3C"></path>
-            <path d="M32 12.2c7.9 0 14 8.1 14 17.7 0 9.9-6.1 21.5-14 21.5s-14-11.6-14-21.5c0-9.6 6.1-17.7 14-17.7Z" fill="#F7F4EA"></path>
-            <ellipse cx="32" cy="35" rx="8" ry="9.2" fill="#B86B4B"></ellipse>
-            <path d="M32 8.4c3-4.2 8-5.6 12.3-3.4-2.1 5.2-7.4 7.6-12.3 3.4Z" fill="#9DB89A"></path>
-          </svg>
+          <img class="avocado-mark" src="logo.svg" alt="" aria-hidden="true">
         </div>
       </div>
 
