@@ -15,18 +15,9 @@
     <aside class="sidebar">
       <div class="brand"><span class="mark" aria-hidden="true"></span><span>Avocado<span class="brand-sub">SYNC</span></span></div>
       <nav id="navigation" aria-label="Dashboard" hidden>
-        <button type="button" data-view="overview" aria-current="page">
-          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg></span>
-          <span class="nav-label">Overview</span>
-        </button>
-        <button type="button" data-view="schedule">
-          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>
-          <span class="nav-label">Schedule</span>
-        </button>
-        <button type="button" data-view="recordings">
-          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></span>
-          <span class="nav-label">Call recordings</span>
-        </button>
+        <button type="button" data-view="overview" aria-current="page"><span aria-hidden="true">◫</span> Overview</button>
+        <button type="button" data-view="schedule"><span aria-hidden="true">▦</span> Schedule</button>
+        <button type="button" data-view="recordings"><span aria-hidden="true">≡</span> Call recordings</button>
       </nav>
       <div class="sidebar-footer" id="session-panel" hidden>
         <span class="avatar" id="avatar" aria-hidden="true"></span>
@@ -47,6 +38,7 @@
 
       <section id="welcome" class="welcome" aria-labelledby="welcome-title">
         <div class="welcome-copy">
+          <p class="eyebrow">PHONE · DESKTOP · WEB</p>
           <h1 id="welcome-title">Your day,<br>in sync.</h1>
           <p>See the plans and call notes you’ve synced from Avocado, together in one place.</p>
           <button class="button secondary" id="demo" type="button">Explore the demo</button>
@@ -69,6 +61,7 @@
 
       <section id="workspace" aria-labelledby="page-title" hidden>
         <header class="hero">
+          <p id="page-kicker" class="eyebrow"></p>
           <h1 id="page-title" tabindex="-1"></h1>
           <p id="page-description"></p>
         </header>

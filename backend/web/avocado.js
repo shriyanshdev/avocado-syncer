@@ -211,7 +211,7 @@ function selectView(view, focus = true) {
   const [title, description] = viewText[view];
   byId('page-title').textContent = title;
   byId('page-description').textContent = description;
-  byId('breadcrumb').textContent = 'Avocado Sync / ' + title;
+  byId('breadcrumb').textContent = title;
   if (focus) byId('page-title').focus();
   if (view === 'recordings') void loadRecordings();
 }
@@ -223,6 +223,7 @@ function showWorkspace() {
   byId('avatar').textContent = name.slice(0, 1).toUpperCase();
   byId('account-name').textContent = name;
   byId('account-mode').textContent = state.demo ? 'Sample data' : 'Avocado account';
+  byId('page-kicker').textContent = state.demo ? 'DEMO WORKSPACE' : 'YOUR SYNC WORKSPACE';
   byId('sign-out').textContent = state.demo ? 'Exit demo' : 'Sign out';
   byId('refresh').hidden = state.demo;
   byId('google-link').hidden = state.demo || !window.google?.accounts?.id;
@@ -245,12 +246,11 @@ function showWelcome(message = '') {
   byId('recordings-search').value = '';
   byId('kind').value = '';
   byId('sync-status').textContent = '';
-  byId('google-link-status').hidden = true;
   byId('device-password-form').reset();
+  byId('google-link-status').hidden = true;
   byId('refresh').disabled = false;
   byId('breadcrumb').textContent = 'Avocado Sync';
   byId('welcome').hidden = false;
-  setRegistration(false);
   authError(message);
   byId('email').focus();
 }
@@ -363,19 +363,15 @@ async function setupGoogleSignIn() {
 
 if (document.body.hasAttribute('data-google-sign-in')) void setupGoogleSignIn().catch(() => {});
 
-function setRegistration(registration) {
-  state.registration = registration;
-  const title = registration ? 'Create an account' : 'Sign in';
+byId('auth-toggle').addEventListener('click', () => {
+  state.registration = !state.registration;
+  const title = state.registration ? 'Create an account' : 'Sign in';
   byId('auth-title').textContent = title;
   byId('auth-submit').textContent = title;
-  byId('auth-toggle').textContent = registration ? 'Use an existing account' : 'Create a sync account';
-  byId('password').autocomplete = registration ? 'new-password' : 'current-password';
-  byId('password').minLength = registration ? 8 : 0;
+  byId('auth-toggle').textContent = state.registration ? 'Use an existing account' : 'Create a sync account';
+  byId('password').autocomplete = state.registration ? 'new-password' : 'current-password';
+  byId('password').minLength = state.registration ? 8 : 0;
   authError('');
-}
-
-byId('auth-toggle').addEventListener('click', () => {
-  setRegistration(!state.registration);
   byId('email').focus();
 });
 
