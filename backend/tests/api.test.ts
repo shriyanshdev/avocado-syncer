@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,8 +40,8 @@ test('Google sign-in creates new accounts and requires an explicit link for exis
     new SignJWT({ nonce: tokenNonce, email: accountEmail, email_verified: true })
     .setProtectedHeader({ alg: 'RS256', kid: key.kid }).setIssuer('https://accounts.google.com')
     .setSubject(subject).setAudience(audience).setIssuedAt().setExpirationTime('10m').sign(privateKey);
-  const submit = (credential: string, authorization?: string) => googleApp.inject({
-    method: 'POST', url, payload: { credential },
+  const submit = (credential: string, authorization?: string, androidChallenge?: string) => googleApp.inject({
+    method: 'POST', url, payload: { credential, android_challenge: androidChallenge },
     headers: { cookie: cookie.split(';')[0], ...(authorization ? { authorization } : {}) }
   });
 
@@ -72,6 +72,20 @@ test('Google sign-in creates new accounts and requires an explicit link for exis
   assert.equal(passwordLogin.statusCode, 200);
   assert.equal(passwordLogin.json().user.id, newSession.user.id);
   assert.equal((await submit(newCredential)).json().needs_password, undefined);
+
+  const verifier = 'a'.repeat(64);
+  const androidChallenge = createHash('sha256').update(verifier).digest('hex');
+  const grant = await submit(newCredential, undefined, androidChallenge);
+  assert.equal(grant.statusCode, 200);
+  assert.deepEqual(Object.keys(grant.json()), ['code']);
+  const exchange = (input: string) => googleApp.inject({
+    method: 'POST', url: '/api/v1/auth/google/android/exchange', payload: { code: grant.json().code, verifier: input }
+  });
+  assert.equal((await exchange('b'.repeat(64))).statusCode, 400);
+  const androidSession = await exchange(verifier);
+  assert.equal(androidSession.statusCode, 200);
+  assert.equal(androidSession.json().user.id, newSession.user.id);
+  assert.equal((await exchange(verifier)).statusCode, 400);
 });
 
 function testConfig(): AppConfig {

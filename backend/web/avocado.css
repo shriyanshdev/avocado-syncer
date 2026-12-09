@@ -45,6 +45,11 @@ main { min-width: 0; padding: 0 clamp(1rem, 4.5vw, 4rem) 3.5rem; }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .45rem; }
 #google-link { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 #google-sign-in { margin-top: .75rem; }
+[data-android-google] .welcome { display: block; min-height: auto; max-width: 34rem; }
+[data-android-google] .welcome-copy,
+[data-android-google] #auth-form,
+[data-android-google] #auth-toggle { display: none; }
+#android-google-actions > a { display: inline-flex; align-items: center; margin: .5rem .75rem 0 0; }
 #device-password { margin-bottom: 1rem; }
 #device-password-form { max-width: 28rem; margin-top: .65rem; }
 .button { min-height: 44px; padding: .55rem .95rem; border: 1px solid transparent; border-radius: .62rem; font-weight: 650; }

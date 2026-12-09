@@ -1,9 +1,12 @@
+import { Linking } from 'react-native';
+import { CryptoDigestAlgorithm, digestStringAsync, getRandomBytesAsync } from 'expo-crypto';
 import { AuthSession, SnapshotMeta, SyncAccount } from '../types';
 import { clearSyncTokens, loadSyncTokens, saveSyncTokens } from './secure';
 
 export const APP_VERSION = '1.0.0';
 export const API_PREFIX = '/api/v1';
 export const LOCAL_SYNC_PORT = 8791;
+export const AVOCADO_CLOUD_URL = 'https://avocado-syncer.vercel.app';
 const refreshRequests = new Map<string, Promise<AuthSession>>();
 
 export class SyncError extends Error {
@@ -129,6 +132,52 @@ export async function login(baseUrl: string, email: string, password: string): P
     method: 'POST',
     body: { email: email.trim(), password },
   });
+  await storeSession(session);
+  return session;
+}
+
+function openGoogleBrowser(challenge: string, signal: AbortSignal): Promise<string | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const callback = 'avocado://sync/google';
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      if (url === `${callback}?cancel=1`) return cancel();
+      const code = url.match(/^avocado:\/\/sync\/google\?code=([\w-]{43})$/)?.[1];
+      if (code) {
+        cleanup();
+        resolve(code);
+      }
+    });
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new SyncError('Google sign-in timed out. Try again from Sync.'));
+    }, 600_000);
+    function cleanup() {
+      clearTimeout(timer);
+      subscription.remove();
+      signal.removeEventListener('abort', cancel);
+    }
+    function cancel() {
+      cleanup();
+      resolve(null);
+    }
+    signal.addEventListener('abort', cancel);
+    Linking.openURL(`${AVOCADO_CLOUD_URL}/android-sign-in?challenge=${challenge}`).catch(() => {
+      cleanup();
+      reject(new SyncError('Could not open the browser for Google sign-in.'));
+    });
+  });
+}
+
+export async function loginWithGoogle(signal: AbortSignal): Promise<AuthSession | null> {
+  const verifier = Array.from(await getRandomBytesAsync(32), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const challenge = await digestStringAsync(CryptoDigestAlgorithm.SHA256, verifier);
+  const code = await openGoogleBrowser(challenge, signal);
+  if (!code || signal.aborted) return null;
+  const session = await request<AuthSession>(AVOCADO_CLOUD_URL, '/auth/google/android/exchange', {
+    method: 'POST', body: { code, verifier },
+  });
+  if (signal.aborted) return null;
   await storeSession(session);
   return session;
 }

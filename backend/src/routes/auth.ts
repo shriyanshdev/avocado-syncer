@@ -47,7 +47,12 @@ const changePasswordSchema = z.object({
 });
 const setPasswordSchema = changePasswordSchema.pick({ new_password: true });
 const noPassword = 'google-sign-in-only';
-const googleCredentialSchema = z.object({ credential: z.string().min(1).max(8192) });
+const androidVerifier = z.string().regex(/^[a-f0-9]{64}$/);
+const googleCredentialSchema = z.object({
+  credential: z.string().min(1).max(8192),
+  android_challenge: androidVerifier.optional()
+});
+const androidExchangeSchema = z.object({ code: z.string().regex(/^[\w-]{43}$/), verifier: androidVerifier });
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const googleNonceCookie = '__Host-avocado-google';
 const googleCookieAttributes = 'Path=/; Secure; HttpOnly; SameSite=Strict';
@@ -135,6 +140,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Datab
     }
 
     if (request.headers.authorization) {
+      if (parsed.data.android_challenge) return reply.code(400).send({ detail: 'Start Android sign-in from the Sync screen.' });
       const user = await requireUser(request, reply, db, config);
       if (!user) return;
       if (identity.email.toLowerCase() !== user.email) {
@@ -170,8 +176,32 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Datab
       user = await db.get<UserRow>(googleUserQuery, [identity.sub]);
       if (!user) return reply.code(409).send({ detail: 'This Google account could not be linked.' });
     }
+    if (parsed.data.android_challenge) {
+      const code = randomBytes(32).toString('base64url');
+      await db.run('DELETE FROM android_google_grants WHERE expires_at <= ?', [nowIso()]);
+      await db.run('INSERT INTO android_google_grants (code_hash, code_challenge, user_id, expires_at) VALUES (?, ?, ?, ?)',
+        [sha256(code), parsed.data.android_challenge, user.id, new Date(Date.now() + 120_000).toISOString()]);
+      return { code };
+    }
     const session = await createSession(db, config, user);
     await writeAudit(db, { userId: user.id, action: 'auth.google_login', ip: request.ip });
+    return session;
+  });
+
+  app.post('/api/v1/auth/google/android/exchange', async (request, reply) => {
+    if (!googleClientId) return reply.code(404).send({ detail: 'Google sign-in is unavailable.' });
+    const parsed = androidExchangeSchema.safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    const { code, verifier } = parsed.data;
+    const grant = await db.get<{ user_id: string }>(
+      'DELETE FROM android_google_grants WHERE code_hash = ? AND code_challenge = ? AND expires_at > ? RETURNING user_id',
+      [sha256(code), sha256(verifier), nowIso()]
+    );
+    if (!grant) return reply.code(400).send({ detail: 'This Android sign-in has expired or was already used. Try again.' });
+    const user = await db.get<UserRow>('SELECT * FROM users WHERE id = ?', [grant.user_id]);
+    if (!user) return reply.code(401).send({ detail: 'Account no longer exists.' });
+    const session = await createSession(db, config, user);
+    await writeAudit(db, { userId: user.id, action: 'auth.google_android_login', ip: request.ip });
     return session;
   });
 

@@ -27,6 +27,8 @@ Create a **Web application** OAuth client in Google Auth Platform and add `https
 
 New users can choose **Sign in with Google** to create an account and optionally set a password for desktop and mobile in the dashboard. For an existing password account, sign in on the dashboard and select **Link Google** with the matching Google account to keep your synced data under the same account.
 
+On Android, open **Sync → Sign in with Google**, choose an account in the system browser, and select **Return to Avocado**. Android uses the Avocado Cloud server for this option. The app exchanges a two-minute, one-time code bound to the original device request and stores the sync session in Android's secure storage. Local sync is available through email and password.
+
 ## Backend on Render
 
 The root `render.yaml` Blueprint creates a free Docker web service and a free private PostgreSQL database in Singapore. The web service sleeps after 15 minutes without traffic, and the first request after idle can take about a minute. The 1 GB database expires after 30 days. Render allows one free PostgreSQL database per workspace. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render free plan limits](https://render.com/docs/free)

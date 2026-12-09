@@ -11,15 +11,20 @@ export function registerDashboardRoutes(app: FastifyInstance, googleSignIn: bool
   const stylesheets = googleSignIn ? ` ${google}style` : '';
   const googleConnections = googleSignIn ? ` ${google}; frame-src ${google}` : '';
   const pageHtml = googleSignIn ? html.replace('<body>', '<body data-google-sign-in>') : html;
-  const page = (_request: unknown, reply: FastifyReply) => reply
+  const sendPage = (reply: FastifyReply, content: string) => reply
     .header('Cache-Control', 'no-store')
     .header('Referrer-Policy', googleSignIn ? 'strict-origin-when-cross-origin' : 'no-referrer')
     .header('Cross-Origin-Opener-Policy', googleSignIn ? 'same-origin-allow-popups' : 'same-origin')
     .header('Content-Security-Policy', `default-src 'none'; script-src 'self'${scripts}; style-src 'self'${stylesheets}; connect-src 'self'${googleConnections}; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`)
     .type('text/html; charset=utf-8')
-    .send(pageHtml);
+    .send(content);
+  const page = (_request: unknown, reply: FastifyReply) => sendPage(reply, pageHtml);
   app.get('/', page);
   app.get('/schedule', page);
+  app.get('/android-sign-in', async (_request, reply) => {
+    if (!googleSignIn) return reply.code(404).send({ detail: 'Google sign-in is unavailable.' });
+    return sendPage(reply, pageHtml.replace('<body data-google-sign-in>', '<body data-google-sign-in data-android-google>'));
+  });
   app.get('/avocado.css', async (_request, reply) => reply.header('Cache-Control', 'public, max-age=300').type('text/css; charset=utf-8').send(styles));
   app.get('/avocado.js', async (_request, reply) => reply.header('Cache-Control', 'public, max-age=300').type('application/javascript; charset=utf-8').send(script));
 }

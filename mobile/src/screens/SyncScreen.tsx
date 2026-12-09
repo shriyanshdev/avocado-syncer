@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -14,6 +14,7 @@ import { useNavigation } from '../nav-context';
 import { useStore } from '../store/useStore';
 import {
   APP_VERSION,
+  AVOCADO_CLOUD_URL,
   changePassword,
   deleteSnapshot,
   diffSnapshots,
@@ -21,6 +22,7 @@ import {
   hasStoredSession,
   listSnapshots,
   login,
+  loginWithGoogle,
   logout,
   me,
   normalizeBaseUrl,
@@ -32,7 +34,7 @@ import {
 import { formatBytes } from '../lib/snapshot';
 import { scheduleLink, useCallScheduleStatus } from '../lib/scheduleSync';
 import { formatDateTime, formatDate } from '../lib/dates';
-import { SnapshotMeta } from '../types';
+import { AuthSession, SnapshotMeta } from '../types';
 import { colors, radii, spacing, fonts, text } from '../theme';
 
 type AuthMode = 'login' | 'register';
@@ -88,6 +90,9 @@ export function SyncScreen() {
   const [newPassword, setNewPassword] = useState('');
   const [diff, setDiff] = useState<SnapshotDiff | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
+  const googleAttempt = useRef<AbortController | null>(null);
+
+  useEffect(() => () => googleAttempt.current?.abort(), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -184,19 +189,42 @@ export function SyncScreen() {
         authMode === 'register'
           ? await register(base, email, password, displayName || profile.name)
           : await login(base, email, password);
-      setSignedIn(true);
-      setSyncAccount(session.user);
-      setPassword('');
-      updateSettings({ sync_server_url: base });
-      if (!profile.email) updateProfile({ email: session.user.email });
-      setStatus(authMode === 'register' ? 'Account created. Sign-in is active.' : 'Signed in. Nothing uploaded yet.');
-      toast.show(authMode === 'register' ? 'Sync account created.' : 'Signed in to sync.', 'success');
-      const list = await listSnapshots(base);
-      setHistory(list);
-      setSnapshots(list);
+      await finishSignIn(base, session, authMode === 'register');
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
+      setBusy(null);
+    }
+  }
+
+  async function finishSignIn(base: string, session: AuthSession, registration = false) {
+    setSignedIn(true);
+    setSyncAccount(session.user);
+    setPassword('');
+    setServerUrl(base);
+    updateSettings({ sync_server_url: base });
+    if (!profile.email) updateProfile({ email: session.user.email });
+    setStatus(registration ? 'Account created. Sign-in is active.' : 'Signed in. Nothing uploaded yet.');
+    toast.show(registration ? 'Sync account created.' : 'Signed in to sync.', 'success');
+    const list = await listSnapshots(base);
+    setHistory(list);
+    setSnapshots(list);
+  }
+
+  async function authenticateGoogle() {
+    if (busy || googleAttempt.current) return;
+    const attempt = new AbortController();
+    googleAttempt.current = attempt;
+    setBusy('google');
+    setError(null);
+    setStatus(null);
+    try {
+      const session = await loginWithGoogle(attempt.signal);
+      if (session) await finishSignIn(AVOCADO_CLOUD_URL, session);
+    } catch (caught) {
+      if (!attempt.signal.aborted) setError(errorMessage(caught));
+    } finally {
+      googleAttempt.current = null;
       setBusy(null);
     }
   }
@@ -366,6 +394,7 @@ export function SyncScreen() {
             size="sm"
             variant="secondary"
             loading={busy === 'test'}
+            disabled={!!busy}
             onPress={() => void testConnection()}
             style={styles.testButton}
           />
@@ -424,8 +453,19 @@ export function SyncScreen() {
             icon={authMode === 'register' ? 'person-add-outline' : 'log-in-outline'}
             fullWidth
             loading={busy === 'auth'}
+            disabled={!!busy}
             onPress={() => void authenticate()}
           />
+          {Platform.OS === 'android' ? (
+            busy === 'google' ? (
+              <Button label="Cancel Google sign-in" fullWidth variant="secondary" onPress={() => googleAttempt.current?.abort()} />
+            ) : (
+              <>
+                <Button label="Sign in with Google" icon="logo-google" fullWidth variant="secondary" disabled={!!busy} onPress={() => void authenticateGoogle()} />
+                <Text style={styles.cardCaption}>Google connects to Avocado Cloud sync.</Text>
+              </>
+            )
+          ) : null}
         </Card>
       ) : (
         <Card style={styles.card}>

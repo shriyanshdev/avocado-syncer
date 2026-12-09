@@ -27,6 +27,12 @@ export const SCHEMA_STATEMENTS: string[] = [
     subject TEXT PRIMARY KEY,
     user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE
   )`,
+  `CREATE TABLE IF NOT EXISTS android_google_grants (
+    code_hash TEXT PRIMARY KEY,
+    code_challenge TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_refresh_user ON refresh_tokens (user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_refresh_hash ON refresh_tokens (token_hash)`,
   `CREATE TABLE IF NOT EXISTS snapshots (
@@ -62,7 +68,7 @@ export const SCHEMA_STATEMENTS: string[] = [
   )`
 ];
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export async function ensureSchema(db: Database): Promise<void> {
   for (const statement of SCHEMA_STATEMENTS) {

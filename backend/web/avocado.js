@@ -2,6 +2,8 @@
 
 const byId = (id) => document.getElementById(id);
 const initialView = location.pathname.endsWith('/schedule') ? 'schedule' : 'overview';
+const androidGoogle = document.body.hasAttribute('data-android-google');
+const androidChallenge = androidGoogle ? new URLSearchParams(location.search).get('challenge') : null;
 const labels = { task: 'Task', meeting: 'Meeting', reminder: 'Reminder', follow_up: 'Follow-up' };
 const viewText = {
   overview: ['Overview', 'See what’s ahead and when your devices last synced.'],
@@ -317,6 +319,25 @@ byId('device-password-form').addEventListener('submit', async (event) => {
 });
 
 async function handleGoogleCredential({ credential, state: action }) {
+  if (androidGoogle) {
+    if (!/^[a-f0-9]{64}$/.test(androidChallenge ?? '') || action !== 'sign-in') return;
+    const message = byId('android-google-error');
+    message.hidden = true;
+    try {
+      const { code } = await api('auth/google', { auth: false, body: { credential, android_challenge: androidChallenge } });
+      if (!/^[\w-]{43}$/.test(code)) throw new Error('Avocado returned an invalid sign-in code.');
+      const returnLink = byId('android-google-return');
+      returnLink.href = 'avocado://sync/google?code=' + code;
+      returnLink.hidden = false;
+      byId('android-google-status').textContent = 'Google sign-in is complete. Return to the app to finish connecting sync.';
+      byId('google-sign-in').hidden = true;
+      returnLink.focus();
+    } catch (error) {
+      message.textContent = error.message;
+      message.hidden = false;
+    }
+    return;
+  }
   const linking = action === 'link';
   if (state.demo || (linking ? !state.session : action !== 'sign-in' || state.session)) return;
   const generation = state.generation;
@@ -344,6 +365,12 @@ async function handleGoogleCredential({ credential, state: action }) {
 }
 
 async function setupGoogleSignIn() {
+  if (androidGoogle) {
+    byId('auth-title').textContent = 'Sign in to Avocado on Android';
+    byId('auth-copy').textContent = 'Choose your Google account to connect Avocado Cloud sync on this phone.';
+    byId('android-google-actions').hidden = false;
+    if (!/^[a-f0-9]{64}$/.test(androidChallenge ?? '')) throw new Error('Start Google sign-in from the Avocado app’s Sync screen.');
+  }
   const settings = await api('auth/google', { auth: false });
   if (!settings) return;
   await new Promise((resolve, reject) => {
@@ -356,12 +383,19 @@ async function setupGoogleSignIn() {
   const google = window.google.accounts.id;
   google.initialize({ client_id: settings.client_id, nonce: settings.nonce, callback: handleGoogleCredential });
   google.renderButton(byId('google-sign-in'), { type: 'standard', text: 'signin_with', state: 'sign-in' });
-  google.renderButton(byId('google-link-button'), { type: 'standard', text: 'continue_with', state: 'link' });
+  if (!androidGoogle) google.renderButton(byId('google-link-button'), { type: 'standard', text: 'continue_with', state: 'link' });
   byId('google-sign-in').hidden = false;
   byId('google-link').hidden = !state.session;
 }
 
-if (document.body.hasAttribute('data-google-sign-in')) void setupGoogleSignIn().catch(() => {});
+if (document.body.hasAttribute('data-google-sign-in')) {
+  void setupGoogleSignIn().catch((error) => {
+    if (!androidGoogle) return;
+    const message = byId('android-google-error');
+    message.textContent = error?.message || 'Google sign-in could not load. Try again from Avocado.';
+    message.hidden = false;
+  });
+}
 
 byId('auth-toggle').addEventListener('click', () => {
   state.registration = !state.registration;
