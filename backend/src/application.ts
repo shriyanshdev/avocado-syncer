@@ -36,7 +36,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         ? false
         : {
             level: config.environment === 'production' ? 'info' : 'warn',
-            redact: ['req.headers.authorization', 'body.password', 'body.current_password', 'body.new_password']
+            redact: ['req.headers.authorization', 'req.headers.cookie', 'body.password', 'body.current_password', 'body.new_password', 'body.credential']
           },
     bodyLimit: config.snapshotMaxBytes + 2 * 1024 * 1024,
     genReqId: (request) => {
@@ -105,7 +105,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     reply.header('X-Request-ID', request.id);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'DENY');
-    reply.header('Referrer-Policy', 'no-referrer');
+    if (!reply.hasHeader('Referrer-Policy')) reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Permissions-Policy', 'microphone=(), camera=(), geolocation=()');
     if (request.url.startsWith('/api/')) {
       reply.header('Cache-Control', 'no-store');
@@ -141,7 +141,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerSyncRoutes(app, deps);
   await registerAuditRoutes(app, deps);
   await registerScheduleRoutes(app, deps);
-  registerDashboardRoutes(app);
+  registerDashboardRoutes(app, Boolean(config.googleClientId));
 
   app.get('/api/docs', async (_request, reply) => {
     return reply.type('text/html; charset=utf-8').send(docsHtml);

@@ -18,6 +18,7 @@ const envSchema = z.object({
     .transform((value) => value === undefined || value === 'true' || value === '1'),
   SECRET_KEY: z.string().default(DEV_SECRET),
   ENCRYPTION_KEY: z.string().default(''),
+  GOOGLE_OAUTH_CLIENT_ID: z.string().regex(/^[\w-]+\.apps\.googleusercontent\.com$/).optional(),
   ACCESS_TOKEN_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
   REFRESH_TOKEN_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   KEEP_SYNC_SNAPSHOTS: z.coerce.number().int().min(1).max(500).default(20),
@@ -35,6 +36,7 @@ export interface AppConfig {
   dbAutoCreate: boolean;
   secretKey: string;
   encryptionKey: string;
+  googleClientId?: string;
   accessTokenMinutes: number;
   refreshTokenDays: number;
   keepSnapshots: number;
@@ -79,6 +81,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dbAutoCreate: value.DB_AUTO_CREATE,
     secretKey: value.SECRET_KEY,
     encryptionKey: value.ENCRYPTION_KEY,
+    googleClientId: value.GOOGLE_OAUTH_CLIENT_ID,
     accessTokenMinutes: value.ACCESS_TOKEN_MINUTES,
     refreshTokenDays: value.REFRESH_TOKEN_DAYS,
     keepSnapshots: value.KEEP_SYNC_SNAPSHOTS,

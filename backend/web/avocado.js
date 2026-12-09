@@ -226,6 +226,7 @@ function showWorkspace() {
   byId('page-kicker').textContent = state.demo ? 'DEMO WORKSPACE' : 'YOUR SYNC WORKSPACE';
   byId('sign-out').textContent = state.demo ? 'Exit demo' : 'Sign out';
   byId('refresh').hidden = state.demo;
+  byId('google-link').hidden = state.demo || !window.google?.accounts?.id;
   selectView(state.demo ? 'overview' : initialView);
   renderOverview();
   renderSchedule();
@@ -242,6 +243,7 @@ function showWelcome(message = '') {
   byId('recordings-search').value = '';
   byId('kind').value = '';
   byId('sync-status').textContent = '';
+  byId('google-link-status').hidden = true;
   byId('refresh').disabled = false;
   byId('breadcrumb').textContent = 'Avocado Sync';
   byId('welcome').hidden = false;
@@ -288,6 +290,53 @@ function authError(message) {
   error.textContent = message;
   error.hidden = !message;
 }
+
+async function handleGoogleCredential({ credential, state: action }) {
+  const linking = action === 'link';
+  if (state.demo || (linking ? !state.session : action !== 'sign-in' || state.session)) return;
+  const generation = state.generation;
+  const status = byId('google-link-status');
+  try {
+    const result = await api('auth/google', { auth: linking, body: { credential } });
+    if (generation !== state.generation) return;
+    if (linking) {
+      status.textContent = 'Google linked. You can now sign in with Google on the web.';
+      status.hidden = false;
+    } else {
+      state.session = result;
+      showWorkspace();
+      await reload();
+    }
+  } catch (error) {
+    if (generation !== state.generation) return;
+    if (linking) {
+      status.textContent = error.message;
+      status.hidden = false;
+    } else {
+      authError(error.message);
+    }
+  }
+}
+
+async function setupGoogleSignIn() {
+  const settings = await api('auth/google', { auth: false });
+  if (!settings) return;
+  await new Promise((resolve, reject) => {
+    const script = element('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.append(script);
+  });
+  const google = window.google.accounts.id;
+  google.initialize({ client_id: settings.client_id, nonce: settings.nonce, callback: handleGoogleCredential });
+  google.renderButton(byId('google-sign-in'), { type: 'standard', text: 'signin_with', state: 'sign-in' });
+  google.renderButton(byId('google-link-button'), { type: 'standard', text: 'continue_with', state: 'link' });
+  byId('google-sign-in').hidden = false;
+  byId('google-link').hidden = !state.session;
+}
+
+if (document.body.hasAttribute('data-google-sign-in')) void setupGoogleSignIn().catch(() => {});
 
 byId('auth-toggle').addEventListener('click', () => {
   state.registration = !state.registration;

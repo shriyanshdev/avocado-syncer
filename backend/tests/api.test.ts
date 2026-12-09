@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { buildApp } from '../src/application.js';
 import { loadConfig, type AppConfig } from '../src/config.js';
 import { createDatabase, type Database } from '../src/db/index.js';
@@ -14,6 +15,44 @@ let app: FastifyInstance;
 let db: Database;
 let config: AppConfig;
 let counter = 0;
+
+test('Google sign-in requires a verified token and an explicit link to the Avocado account', async (context) => {
+  const googleClientId = 'test.apps.googleusercontent.com';
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const key = { ...(await exportJWK(publicKey)), kid: 'test-google-key', alg: 'RS256' };
+  context.mock.method(globalThis, 'fetch', async (url: unknown) => {
+    assert.equal(String(url), 'https://www.googleapis.com/oauth2/v3/certs');
+    return Response.json({ keys: [key] });
+  });
+  const googleApp = await buildApp({ config: { ...testConfig(), databaseUrl: 'sqlite://:memory:', googleClientId }, logger: false });
+  context.after(() => googleApp.close());
+
+  const email = 'google-link@example.test';
+  const registered = await googleApp.inject({ method: 'POST', url: '/api/v1/auth/register', payload: { email, password: 'password-for-test-only' } });
+  assert.equal(registered.statusCode, 201);
+  const session = registered.json();
+  const url = '/api/v1/auth/google';
+  const challenge = await googleApp.inject({ url });
+  const { nonce } = challenge.json();
+  const cookie = String(challenge.headers['set-cookie']);
+  assert.match(cookie, /Secure; HttpOnly; SameSite=Strict/);
+  const issue = (tokenNonce: string, audience = googleClientId) => new SignJWT({ nonce: tokenNonce, email, email_verified: true })
+    .setProtectedHeader({ alg: 'RS256', kid: key.kid }).setIssuer('https://accounts.google.com')
+    .setSubject('stable-google-account-id').setAudience(audience).setIssuedAt().setExpirationTime('10m').sign(privateKey);
+  const submit = (credential: string, authorization?: string) => googleApp.inject({
+    method: 'POST', url, payload: { credential },
+    headers: { cookie: cookie.split(';')[0], ...(authorization ? { authorization } : {}) }
+  });
+
+  const credential = await issue(nonce);
+  assert.equal((await submit(await issue('different-nonce'))).statusCode, 400);
+  assert.equal((await submit(await issue(nonce, 'another.apps.googleusercontent.com'))).statusCode, 400);
+  assert.equal((await submit(credential)).statusCode, 409);
+  assert.equal((await submit(credential, `Bearer ${session.access_token}`)).statusCode, 204);
+  const signedIn = await submit(credential);
+  assert.equal(signedIn.statusCode, 200);
+  assert.equal(signedIn.json().user.id, session.user.id);
+});
 
 function testConfig(): AppConfig {
   return loadConfig({

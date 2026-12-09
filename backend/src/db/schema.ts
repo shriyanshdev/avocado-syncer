@@ -23,6 +23,10 @@ export const SCHEMA_STATEMENTS: string[] = [
     replaced_by TEXT,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS google_identities (
+    subject TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_refresh_user ON refresh_tokens (user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_refresh_hash ON refresh_tokens (token_hash)`,
   `CREATE TABLE IF NOT EXISTS snapshots (
@@ -58,7 +62,7 @@ export const SCHEMA_STATEMENTS: string[] = [
   )`
 ];
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export async function ensureSchema(db: Database): Promise<void> {
   for (const statement of SCHEMA_STATEMENTS) {

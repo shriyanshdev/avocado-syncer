@@ -43,6 +43,8 @@ nav button span { color: #d1e8b2; font-size: 1.25rem; width: 1.1rem; text-align:
 main { min-width: 0; padding: 0 clamp(1rem, 4.5vw, 4rem) 3.5rem; }
 .topbar { display: flex; gap: .6rem; justify-content: space-between; align-items: center; min-height: 4.65rem; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .45rem; }
+#google-link { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+#google-sign-in { margin-top: .75rem; }
 .button { min-height: 44px; padding: .55rem .95rem; border: 1px solid transparent; border-radius: .62rem; font-weight: 650; }
 .primary { background: var(--accent); color: white; }
 .primary:hover { background: var(--accent-dark); }

@@ -21,6 +21,12 @@ Vercel mode requires PostgreSQL and encryption credentials. It limits new snapsh
 
 Run `npm --prefix backend test` for the API tests. To run the browser smoke test, install the existing desktop development dependencies, build with `npm --prefix backend run build`, and run `node backend/tests/dashboard-smoke.mjs` from the repository root. The test uses Edge by default. Set `AVOCADO_BROWSER_PATH` to use another installed Chromium browser.
 
+### Enable Google sign-in
+
+Create a **Web application** OAuth client in Google Auth Platform and add `https://avocado-syncer.vercel.app` as an authorized JavaScript origin. Set the client's public ID as `GOOGLE_OAUTH_CLIENT_ID` in Vercel Production. The dashboard uses a popup to receive a Google ID token, so this setup has no callback URL or client secret. Apply the schema and redeploy. [Google Identity Services setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+
+Sign in on the dashboard with your Avocado password and use **Link Google** with the matching Google account. Once linked, you can use **Sign in with Google** on the website. Your desktop and mobile Avocado sessions use the same underlying account.
+
 ## Backend on Render
 
 The root `render.yaml` Blueprint creates a free Docker web service and a free private PostgreSQL database in Singapore. The web service sleeps after 15 minutes without traffic, and the first request after idle can take about a minute. The 1 GB database expires after 30 days. Render allows one free PostgreSQL database per workspace. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render free plan limits](https://render.com/docs/free)

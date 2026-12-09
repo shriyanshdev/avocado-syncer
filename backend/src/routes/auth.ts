@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z, type ZodError } from 'zod';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { AppConfig } from '../config.js';
 import type { Database } from '../db/index.js';
 import { hashPassword, verifyPassword } from '../lib/password.js';
@@ -43,6 +44,10 @@ const changePasswordSchema = z.object({
   current_password: z.string().min(1).max(200),
   new_password: z.string().min(8, 'New password must be at least 8 characters.').max(200)
 });
+const googleCredentialSchema = z.object({ credential: z.string().min(1).max(8192) });
+const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+const googleNonceCookie = '__Host-avocado-google';
+const googleCookieAttributes = 'Path=/; Secure; HttpOnly; SameSite=Strict';
 
 // Equalise login timing for unknown emails without storing a real account.
 const dummyPasswordHash = hashPassword(randomBytes(24).toString('hex'));
@@ -93,6 +98,65 @@ async function revokeAllTokens(db: Database, userId: string): Promise<void> {
 
 export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Database; config: AppConfig }) {
   const { db, config } = deps;
+  const googleClientId = config.googleClientId;
+
+  app.get('/api/v1/auth/google', async (_request, reply) => {
+    if (!googleClientId) return reply.code(204).send();
+    const nonce = randomBytes(32).toString('base64url');
+    reply.header('Set-Cookie', `${googleNonceCookie}=${nonce}; ${googleCookieAttributes}; Max-Age=600`);
+    return { client_id: googleClientId, nonce };
+  });
+
+  app.post('/api/v1/auth/google', async (request, reply) => {
+    if (!googleClientId) return reply.code(404).send({ detail: 'Google sign-in is unavailable.' });
+    const parsed = googleCredentialSchema.safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    const nonce = request.headers.cookie?.match(/(?:^|;\s*)__Host-avocado-google=([\w-]{43})(?:;|$)/)?.[1];
+    if (!nonce) return reply.code(400).send({ detail: 'Refresh this page and try Google sign-in again.' });
+
+    let identity;
+    try {
+      ({ payload: identity } = await jwtVerify(parsed.data.credential, googleKeys, {
+        issuer: ['https://accounts.google.com', 'accounts.google.com'], audience: googleClientId,
+        algorithms: ['RS256'], maxTokenAge: '10m', clockTolerance: 5,
+        requiredClaims: ['exp', 'sub', 'nonce', 'email', 'email_verified']
+      }));
+    } catch {
+      return reply.code(400).send({ detail: 'Google sign-in could not be verified. Try again.' });
+    }
+    if (identity.nonce !== nonce || !identity.sub ||
+        identity.email_verified !== true || typeof identity.email !== 'string') {
+      return reply.code(400).send({ detail: 'Google sign-in could not be verified. Try again.' });
+    }
+
+    if (request.headers.authorization) {
+      const user = await requireUser(request, reply, db, config);
+      if (!user) return;
+      if (identity.email.toLowerCase() !== user.email) {
+        return reply.code(409).send({ detail: 'Choose the Google account that matches your Avocado email.' });
+      }
+      await db.run('INSERT INTO google_identities (subject, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING',
+        [identity.sub, user.id]);
+      const linked = await db.get<{ user_id: string }>('SELECT user_id FROM google_identities WHERE subject = ?',
+        [identity.sub]);
+      if (linked?.user_id !== user.id) {
+        return reply.code(409).send({ detail: 'This Google account could not be linked.' });
+      }
+      await writeAudit(db, { userId: user.id, action: 'auth.google_link', ip: request.ip });
+      return reply.code(204).send();
+    }
+
+    const user = await db.get<UserRow>(
+      'SELECT users.* FROM users JOIN google_identities ON google_identities.user_id = users.id WHERE subject = ?',
+      [identity.sub]
+    );
+    if (!user) {
+      return reply.code(409).send({ detail: 'Sign in with your Avocado password first, then link Google.' });
+    }
+    const session = await createSession(db, config, user);
+    await writeAudit(db, { userId: user.id, action: 'auth.google_login', ip: request.ip });
+    return session;
+  });
 
   app.post('/api/v1/auth/register', async (request, reply) => {
     const parsed = credentialsSchema.safeParse(request.body);

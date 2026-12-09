@@ -29,10 +29,12 @@
       <div class="topbar">
         <span id="breadcrumb">Avocado Sync</span>
         <div class="actions" id="session-actions" hidden>
+          <div id="google-link" hidden><span>Link Google</span><div id="google-link-button"></div></div>
           <button class="button secondary" id="refresh" type="button">Refresh</button>
           <button class="button secondary" id="sign-out" type="button">Sign out</button>
         </div>
       </div>
+      <p id="google-link-status" role="status" hidden></p>
 
       <section id="welcome" class="welcome" aria-labelledby="welcome-title">
         <div class="welcome-copy">
@@ -52,6 +54,7 @@
             <button class="button primary" id="auth-submit" type="submit">Sign in</button>
             <p id="auth-error" class="error" role="alert" hidden></p>
           </form>
+          <div id="google-sign-in" hidden></div>
           <button id="auth-toggle" class="text-button" type="button">Create a sync account</button>
         </div>
       </section>
