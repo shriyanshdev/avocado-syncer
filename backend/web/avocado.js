@@ -381,7 +381,7 @@ async function setupGoogleSignIn() {
     document.head.append(script);
   });
   const google = window.google.accounts.id;
-  google.initialize({ client_id: settings.client_id, nonce: settings.nonce, callback: handleGoogleCredential });
+  google.initialize({ client_id: settings.client_id, nonce: settings.nonce, callback: handleGoogleCredential, use_fedcm_for_button: true });
   google.renderButton(byId('google-sign-in'), { type: 'standard', text: 'signin_with', state: 'sign-in' });
   if (!androidGoogle) google.renderButton(byId('google-link-button'), { type: 'standard', text: 'continue_with', state: 'link' });
   byId('google-sign-in').hidden = false;
