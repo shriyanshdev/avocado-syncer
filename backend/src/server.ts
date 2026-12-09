@@ -1,10 +1,11 @@
+import Fastify from 'fastify';
 import { loadConfig, loadEnvFile } from './config.js';
 import { buildApp } from './application.js';
 
 loadEnvFile();
 
 const config = loadConfig();
-const app = await buildApp({ config });
+const app = await buildApp({ config, fastify: Fastify });
 
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'Shutting down');

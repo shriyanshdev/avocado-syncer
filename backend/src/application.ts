@@ -19,6 +19,7 @@ import { registerDashboardRoutes } from './routes/dashboard.js';
 export interface BuildAppOptions {
   config?: AppConfig;
   database?: Database;
+  fastify?: typeof Fastify;
   logger?: boolean;
   allowPeer?: (address: string | undefined) => boolean;
 }
@@ -29,7 +30,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const db = options.database ?? (await createDatabase(config.databaseUrl));
   if (config.dbAutoCreate) await ensureSchema(db);
 
-  const app = Fastify({
+  const app = (options.fastify ?? Fastify)({
     logger:
       options.logger === false
         ? false
