@@ -83,6 +83,8 @@ export function Field({
       >
         <TextInput
           testID={testID}
+          accessibilityLabel={label || placeholder}
+          accessibilityHint={[hint, error].filter(Boolean).join('. ') || undefined}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}

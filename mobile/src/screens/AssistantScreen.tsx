@@ -23,6 +23,7 @@ import { useStore } from '../store/useStore';
 import { AssistantMessage } from '../types';
 import { getLlmKey } from '../lib/secure';
 import { assistantReply, ChatMessage, LLM_PROVIDERS } from '../lib/llm';
+import { snapshotCounts } from '../lib/snapshot';
 import { formatDate, formatTime, relativeDayLabel } from '../lib/dates';
 import { colors, radii, spacing, text } from '../theme';
 
@@ -73,7 +74,7 @@ function contextFor(): string {
     `Current time: ${now.toISOString()}`,
     `User timezone: ${state.profile.timezone}`,
     `User name: ${state.profile.name || 'Unknown'}`,
-    `Counts: ${JSON.stringify(state.snapshotPayload().counts)}`,
+    `Counts: ${JSON.stringify(snapshotCounts(state))}`,
     '',
     'Open tasks:',
     ...(openTasks.length ? openTasks : ['- none']),
@@ -208,7 +209,7 @@ export function AssistantScreen() {
               <View style={styles.leafAvatar}>
                 <Ionicons name="leaf" size={14} color={colors.deep} />
               </View>
-              <View style={[styles.bubble, styles.assistantBubble]}>
+              <View style={[styles.bubble, styles.assistantBubble]} accessibilityLiveRegion="polite">
                 <Text style={styles.thinking}>Thinking through your local context…</Text>
               </View>
             </View>
@@ -237,6 +238,7 @@ export function AssistantScreen() {
               multiline
               maxLength={1600}
               editable={!sending}
+              accessibilityLabel="Message the assistant"
             />
             <Pressable
               onPress={() => void send()}
@@ -247,6 +249,8 @@ export function AssistantScreen() {
                 pressed && styles.sendPressed,
               ]}
               accessibilityLabel="Send message"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !input.trim() || sending }}
             >
               <Ionicons name="arrow-up" size={18} color={colors.cream} />
             </Pressable>
@@ -352,14 +356,14 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   sendButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: colors.deep,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sendDisabled: { backgroundColor: colors.borderStrong },
   sendPressed: { opacity: 0.8 },
-  disclaimer: { ...text.micro, fontSize: 8.5, color: colors.faint, textAlign: 'center' },
+  disclaimer: { ...text.micro, fontSize: 11, color: colors.muted, textAlign: 'center' },
 });

@@ -94,7 +94,7 @@ function testConfig(): AppConfig {
     VERSION: '1.0.0',
     HOST: '127.0.0.1',
     PORT: '8000',
-    DATABASE_URL: `sqlite://${join(workDir, 'test.db')}`,
+    DATABASE_URL: process.env.AVOCADO_TEST_DATABASE_URL || `sqlite://${join(workDir, 'test.db')}`,
     DB_AUTO_CREATE: 'true',
     SECRET_KEY: 'test-secret-key-0123456789-0123456789-abcdef',
     ENCRYPTION_KEY: 'test-encryption-key-0123456789-abcdef',
@@ -382,6 +382,23 @@ test('a stale password cannot create a session or overwrite a newer password', a
   assert.equal(await db.createSessionToken(session.user.id, old.password_hash, randomUUID(), randomUUID(), now, now), false);
   assert.equal(await db.changePassword(session.user.id, old.password_hash, 'overwritten-hash', now), false);
   assert.equal((await db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', [session.user.id]))?.password_hash, 'new-test-hash');
+});
+
+test('concurrent password changes and session creation cannot preserve a stale session', async () => {
+  const session = await createAccount();
+  const user = await db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', [session.user.id]);
+  assert.ok(user);
+  const now = new Date().toISOString();
+  const tokenId = randomUUID();
+  const [first, second, created] = await Promise.all([
+    db.changePassword(session.user.id, user.password_hash, 'replacement-hash-a', now),
+    db.changePassword(session.user.id, user.password_hash, 'replacement-hash-b', now),
+    db.createSessionToken(session.user.id, user.password_hash, tokenId, randomUUID(), '2099-01-01T00:00:00.000Z', now),
+  ]);
+  assert.equal(Number(first) + Number(second), 1);
+  const token = await db.get<{ revoked_at: string | null }>('SELECT revoked_at FROM refresh_tokens WHERE id = ?', [tokenId]);
+  if (created) assert.ok(token?.revoked_at);
+  else assert.equal(token, null);
 });
 
 test('changing the password revokes every refresh token', async () => {

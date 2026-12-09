@@ -49,7 +49,7 @@ export function Chip({ label, selected, onPress, tone = 'neutral', icon, size = 
         onPress={onPress}
         accessibilityRole="button"
         accessibilityState={{ selected: Boolean(selected) }}
-        style={({ pressed }) => [...base, pressed && styles.pressed]}
+        style={({ pressed }) => [...base, styles.touchTarget, pressed && styles.pressed]}
       >
         {content}
       </Pressable>
@@ -68,6 +68,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  touchTarget: { minHeight: 48, justifyContent: 'center' },
   withIcon: {
     gap: 5,
   },

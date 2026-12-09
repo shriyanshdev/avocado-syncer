@@ -79,6 +79,7 @@ export function InboxScreen() {
           onPress={() => navigation.setTab('settings')}
           style={styles.avatar}
           accessibilityLabel="Open settings"
+          accessibilityRole="button"
         >
           <Text style={styles.avatarText}>{firstName ? firstName[0]?.toUpperCase() : 'A'}</Text>
         </Pressable>

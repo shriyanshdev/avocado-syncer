@@ -69,6 +69,24 @@ export interface SnapshotSource {
   device?: DeviceInfo;
 }
 
+export function snapshotCounts(source: SnapshotSource): Record<string, number> {
+  return {
+    conversations: source.conversations.length,
+    transcript_messages: source.conversations.reduce((sum, c) => sum + (Array.isArray(c.transcript) ? c.transcript.length : 0), 0),
+    suggestions: source.suggestions.length,
+    pending_suggestions: source.suggestions.filter((s) => s.status === 'pending').length,
+    tasks: source.tasks.length,
+    open_tasks: source.tasks.filter((t) => !t.done).length,
+    meetings: source.meetings.length,
+    reminders: source.reminders.length,
+    open_reminders: source.reminders.filter((r) => !r.done).length,
+    followups: source.followUps.length,
+    open_followups: source.followUps.filter((f) => !f.done).length,
+    contacts: source.contacts.length,
+    assistant_messages: source.assistantMessages.length,
+  };
+}
+
 /**
  * Builds the exact upload payload. This is deliberately explicit rather than
  * spreading store state: API keys live in SecureStore and must never ride along
@@ -150,24 +168,7 @@ export function buildSnapshotPayload(source: SnapshotSource, now: Date = new Dat
     followups,
     contacts,
     assistant_messages,
-    counts: {
-      conversations: conversations.length,
-      transcript_messages: conversations.reduce(
-        (sum, c) => sum + (Array.isArray(c.transcript) ? c.transcript.length : 0),
-        0,
-      ),
-      suggestions: suggestions.length,
-      pending_suggestions: suggestions.filter((s) => s.status === 'pending').length,
-      tasks: tasks.length,
-      open_tasks: tasks.filter((t) => !t.done).length,
-      meetings: meetings.length,
-      reminders: reminders.length,
-      open_reminders: reminders.filter((r) => !r.done).length,
-      followups: followups.length,
-      open_followups: followups.filter((f) => !f.done).length,
-      contacts: contacts.length,
-      assistant_messages: assistant_messages.length,
-    },
+    counts: snapshotCounts(source),
   };
 
   return stripCredentials(payload);
