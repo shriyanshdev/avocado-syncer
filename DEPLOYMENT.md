@@ -25,7 +25,7 @@ Run `npm --prefix backend test` for the API tests. To run the browser smoke test
 
 Create a **Web application** OAuth client in Google Auth Platform and add `https://avocado-syncer.vercel.app` as an authorized JavaScript origin. Set the client's public ID as `GOOGLE_OAUTH_CLIENT_ID` in Vercel Production. The dashboard uses a popup to receive a Google ID token, so this setup has no callback URL or client secret. Apply the schema and redeploy. [Google Identity Services setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
 
-Sign in on the dashboard with your Avocado password and use **Link Google** with the matching Google account. Once linked, you can use **Sign in with Google** on the website. Your desktop and mobile Avocado sessions use the same underlying account.
+New users can choose **Sign in with Google** to create an account and optionally set a password for desktop and mobile in the dashboard. For an existing password account, sign in on the dashboard and select **Link Google** with the matching Google account to keep your synced data under the same account.
 
 ## Backend on Render
 

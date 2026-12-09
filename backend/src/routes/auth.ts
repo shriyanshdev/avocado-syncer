@@ -26,6 +26,7 @@ interface SessionResponse {
   token_type: 'bearer';
   expires_in: number;
   user: PublicUser;
+  needs_password?: boolean;
 }
 
 const credentialsSchema = z.object({
@@ -44,10 +45,13 @@ const changePasswordSchema = z.object({
   current_password: z.string().min(1).max(200),
   new_password: z.string().min(8, 'New password must be at least 8 characters.').max(200)
 });
+const setPasswordSchema = changePasswordSchema.pick({ new_password: true });
+const noPassword = 'google-sign-in-only';
 const googleCredentialSchema = z.object({ credential: z.string().min(1).max(8192) });
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 const googleNonceCookie = '__Host-avocado-google';
 const googleCookieAttributes = 'Path=/; Secure; HttpOnly; SameSite=Strict';
+const googleUserQuery = 'SELECT users.* FROM users JOIN google_identities ON google_identities.user_id = users.id WHERE subject = ?';
 
 // Equalise login timing for unknown emails without storing a real account.
 const dummyPasswordHash = hashPassword(randomBytes(24).toString('hex'));
@@ -85,7 +89,8 @@ async function createSession(
     refresh_token: refreshToken,
     token_type: 'bearer',
     expires_in: expiresIn,
-    user: publicUser(user)
+    user: publicUser(user),
+    ...(user.password_hash === noPassword ? { needs_password: true } : {})
   };
 }
 
@@ -146,12 +151,24 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Datab
       return reply.code(204).send();
     }
 
-    const user = await db.get<UserRow>(
-      'SELECT users.* FROM users JOIN google_identities ON google_identities.user_id = users.id WHERE subject = ?',
-      [identity.sub]
-    );
+    let user = await db.get<UserRow>(googleUserQuery, [identity.sub]);
     if (!user) {
-      return reply.code(409).send({ detail: 'Sign in with your Avocado password first, then link Google.' });
+      const email = loginSchema.shape.email.safeParse(identity.email);
+      if (!email.success) return reply.code(400).send({ detail: 'Choose a Google account with a valid email.' });
+      // A stable ID lets retries finish linking the same new account after an interrupted request.
+      const id = `google-${sha256(identity.sub)}`;
+      const now = nowIso();
+      await db.run(`INSERT INTO users (id, email, password_hash, display_name, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        [id, email.data, noPassword, email.data.split('@')[0] ?? null, now, now]);
+      const created = await db.get<UserRow>('SELECT * FROM users WHERE id = ?', [id]);
+      if (!created) {
+        return reply.code(409).send({ detail: 'An Avocado account already uses this email. Sign in with its password, then select Link Google.' });
+      }
+      await db.run('INSERT INTO google_identities (subject, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING',
+        [identity.sub, id]);
+      user = await db.get<UserRow>(googleUserQuery, [identity.sub]);
+      if (!user) return reply.code(409).send({ detail: 'This Google account could not be linked.' });
     }
     const session = await createSession(db, config, user);
     await writeAudit(db, { userId: user.id, action: 'auth.google_login', ip: request.ip });
@@ -197,7 +214,7 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Datab
     if (!parsed.success) return invalid(reply, parsed.error);
     const { email, password } = parsed.data;
     const user = await db.get<UserRow>('SELECT * FROM users WHERE email = ?', [email]);
-    if (!user) {
+    if (!user || user.password_hash === noPassword) {
       await verifyPassword(password, await dummyPasswordHash);
       await writeAudit(db, { action: 'auth.login_failed', ip: request.ip, metadata: { email } });
       return reply.code(401).send({ detail: 'Invalid email or password.' });
@@ -268,7 +285,8 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Datab
       refresh_token: raw,
       token_type: 'bearer',
       expires_in: access.expiresIn,
-      user: publicUser(user)
+      user: publicUser(user),
+      ...(user.password_hash === noPassword ? { needs_password: true } : {})
     } satisfies SessionResponse;
   });
 
@@ -308,6 +326,21 @@ export async function registerAuthRoutes(app: FastifyInstance, deps: { db: Datab
     ]);
     await revokeAllTokens(db, user.id);
     await writeAudit(db, { userId: user.id, action: 'auth.password_changed', ip: request.ip });
+    return reply.code(204).send();
+  });
+
+  app.post('/api/v1/auth/set-password', async (request, reply) => {
+    const user = await requireUser(request, reply, db, config);
+    if (!user) return;
+    if (user.password_hash !== noPassword) return reply.code(409).send({ detail: 'Your account already has a password.' });
+    const parsed = setPasswordSchema.safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    const updated = await db.get<{ id: string }>(
+      'UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND password_hash = ? RETURNING id',
+      [await hashPassword(parsed.data.new_password), nowIso(), user.id, noPassword]
+    );
+    if (!updated) return reply.code(409).send({ detail: 'Your account already has a password.' });
+    await writeAudit(db, { userId: user.id, action: 'auth.password_set', ip: request.ip });
     return reply.code(204).send();
   });
 

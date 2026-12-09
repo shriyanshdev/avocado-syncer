@@ -15,9 +15,18 @@
     <aside class="sidebar">
       <div class="brand"><span class="mark" aria-hidden="true"></span><span>Avocado<span class="brand-sub">SYNC</span></span></div>
       <nav id="navigation" aria-label="Dashboard" hidden>
-        <button type="button" data-view="overview" aria-current="page"><span aria-hidden="true">◫</span> Overview</button>
-        <button type="button" data-view="schedule"><span aria-hidden="true">▦</span> Schedule</button>
-        <button type="button" data-view="recordings"><span aria-hidden="true">≡</span> Call recordings</button>
+        <button type="button" data-view="overview" aria-current="page">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg></span>
+          <span class="nav-label">Overview</span>
+        </button>
+        <button type="button" data-view="schedule">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>
+          <span class="nav-label">Schedule</span>
+        </button>
+        <button type="button" data-view="recordings">
+          <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></span>
+          <span class="nav-label">Call recordings</span>
+        </button>
       </nav>
       <div class="sidebar-footer" id="session-panel" hidden>
         <span class="avatar" id="avatar" aria-hidden="true"></span>
@@ -38,7 +47,6 @@
 
       <section id="welcome" class="welcome" aria-labelledby="welcome-title">
         <div class="welcome-copy">
-          <p class="eyebrow">PHONE · DESKTOP · WEB</p>
           <h1 id="welcome-title">Your day,<br>in sync.</h1>
           <p>See the plans and call notes you’ve synced from Avocado, together in one place.</p>
           <button class="button secondary" id="demo" type="button">Explore the demo</button>
@@ -61,11 +69,20 @@
 
       <section id="workspace" aria-labelledby="page-title" hidden>
         <header class="hero">
-          <p id="page-kicker" class="eyebrow"></p>
           <h1 id="page-title" tabindex="-1"></h1>
           <p id="page-description"></p>
         </header>
         <p id="sync-status" class="sync-status" role="status" aria-live="polite"></p>
+        <section id="device-password" class="panel" aria-labelledby="device-password-title" hidden>
+          <h2 id="device-password-title">Sign in on your phone and PC</h2>
+          <p>Set an Avocado password to use this Google account’s email in the mobile and desktop apps.</p>
+          <form id="device-password-form">
+            <label for="new-device-password">New Avocado password</label>
+            <input id="new-device-password" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+            <button id="save-device-password" type="submit" class="button secondary">Set password</button>
+          </form>
+          <p id="device-password-status" role="status"></p>
+        </section>
         <div id="overview">
           <div class="stats" aria-label="Schedule summary">
             <section class="stat"><span>Open tasks</span><strong id="tasks-count">—</strong></section>

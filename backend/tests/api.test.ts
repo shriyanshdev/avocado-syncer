@@ -16,7 +16,7 @@ let db: Database;
 let config: AppConfig;
 let counter = 0;
 
-test('Google sign-in requires a verified token and an explicit link to the Avocado account', async (context) => {
+test('Google sign-in creates new accounts and requires an explicit link for existing accounts', async (context) => {
   const googleClientId = 'test.apps.googleusercontent.com';
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const key = { ...(await exportJWK(publicKey)), kid: 'test-google-key', alg: 'RS256' };
@@ -36,9 +36,10 @@ test('Google sign-in requires a verified token and an explicit link to the Avoca
   const { nonce } = challenge.json();
   const cookie = String(challenge.headers['set-cookie']);
   assert.match(cookie, /Secure; HttpOnly; SameSite=Strict/);
-  const issue = (tokenNonce: string, audience = googleClientId) => new SignJWT({ nonce: tokenNonce, email, email_verified: true })
+  const issue = (tokenNonce: string, audience = googleClientId, accountEmail = email, subject = 'stable-google-account-id') =>
+    new SignJWT({ nonce: tokenNonce, email: accountEmail, email_verified: true })
     .setProtectedHeader({ alg: 'RS256', kid: key.kid }).setIssuer('https://accounts.google.com')
-    .setSubject('stable-google-account-id').setAudience(audience).setIssuedAt().setExpirationTime('10m').sign(privateKey);
+    .setSubject(subject).setAudience(audience).setIssuedAt().setExpirationTime('10m').sign(privateKey);
   const submit = (credential: string, authorization?: string) => googleApp.inject({
     method: 'POST', url, payload: { credential },
     headers: { cookie: cookie.split(';')[0], ...(authorization ? { authorization } : {}) }
@@ -52,6 +53,25 @@ test('Google sign-in requires a verified token and an explicit link to the Avoca
   const signedIn = await submit(credential);
   assert.equal(signedIn.statusCode, 200);
   assert.equal(signedIn.json().user.id, session.user.id);
+
+  const newEmail = 'google-first@example.test';
+  const newCredential = await issue(nonce, googleClientId, newEmail, 'new-google-account-id');
+  const [first, retry] = await Promise.all([submit(newCredential), submit(newCredential)]);
+  assert.equal(first.statusCode, 200);
+  assert.equal(retry.statusCode, 200);
+  const newSession = first.json();
+  assert.equal(newSession.user.email, newEmail);
+  assert.equal(newSession.needs_password, true);
+  assert.equal(retry.json().user.id, newSession.user.id);
+  const newPassword = 'new-device-password';
+  const setPassword = () => googleApp.inject({ method: 'POST', url: '/api/v1/auth/set-password',
+    headers: { authorization: `Bearer ${newSession.access_token}` }, payload: { new_password: newPassword } });
+  assert.equal((await setPassword()).statusCode, 204);
+  assert.equal((await setPassword()).statusCode, 409);
+  const passwordLogin = await googleApp.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email: newEmail, password: newPassword } });
+  assert.equal(passwordLogin.statusCode, 200);
+  assert.equal(passwordLogin.json().user.id, newSession.user.id);
+  assert.equal((await submit(newCredential)).json().needs_password, undefined);
 });
 
 function testConfig(): AppConfig {

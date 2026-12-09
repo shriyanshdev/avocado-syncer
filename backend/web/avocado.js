@@ -211,7 +211,7 @@ function selectView(view, focus = true) {
   const [title, description] = viewText[view];
   byId('page-title').textContent = title;
   byId('page-description').textContent = description;
-  byId('breadcrumb').textContent = title;
+  byId('breadcrumb').textContent = 'Avocado Sync / ' + title;
   if (focus) byId('page-title').focus();
   if (view === 'recordings') void loadRecordings();
 }
@@ -223,10 +223,12 @@ function showWorkspace() {
   byId('avatar').textContent = name.slice(0, 1).toUpperCase();
   byId('account-name').textContent = name;
   byId('account-mode').textContent = state.demo ? 'Sample data' : 'Avocado account';
-  byId('page-kicker').textContent = state.demo ? 'DEMO WORKSPACE' : 'YOUR SYNC WORKSPACE';
   byId('sign-out').textContent = state.demo ? 'Exit demo' : 'Sign out';
   byId('refresh').hidden = state.demo;
   byId('google-link').hidden = state.demo || !window.google?.accounts?.id;
+  byId('device-password').hidden = !state.session?.needs_password;
+  byId('device-password-form').hidden = false;
+  byId('device-password-status').textContent = '';
   selectView(state.demo ? 'overview' : initialView);
   renderOverview();
   renderSchedule();
@@ -244,9 +246,11 @@ function showWelcome(message = '') {
   byId('kind').value = '';
   byId('sync-status').textContent = '';
   byId('google-link-status').hidden = true;
+  byId('device-password-form').reset();
   byId('refresh').disabled = false;
   byId('breadcrumb').textContent = 'Avocado Sync';
   byId('welcome').hidden = false;
+  setRegistration(false);
   authError(message);
   byId('email').focus();
 }
@@ -290,6 +294,27 @@ function authError(message) {
   error.textContent = message;
   error.hidden = !message;
 }
+
+byId('device-password-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!state.session?.needs_password) return;
+  const generation = state.generation;
+  const button = byId('save-device-password');
+  const status = byId('device-password-status');
+  button.disabled = true;
+  try {
+    await api('auth/set-password', { body: { new_password: byId('new-device-password').value } });
+    if (generation !== state.generation) return;
+    state.session.needs_password = false;
+    byId('device-password-form').reset();
+    byId('device-password-form').hidden = true;
+    status.textContent = 'Password set. Use your email and this password on your phone and PC.';
+  } catch (error) {
+    if (generation === state.generation) status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 async function handleGoogleCredential({ credential, state: action }) {
   const linking = action === 'link';
@@ -338,15 +363,19 @@ async function setupGoogleSignIn() {
 
 if (document.body.hasAttribute('data-google-sign-in')) void setupGoogleSignIn().catch(() => {});
 
-byId('auth-toggle').addEventListener('click', () => {
-  state.registration = !state.registration;
-  const title = state.registration ? 'Create an account' : 'Sign in';
+function setRegistration(registration) {
+  state.registration = registration;
+  const title = registration ? 'Create an account' : 'Sign in';
   byId('auth-title').textContent = title;
   byId('auth-submit').textContent = title;
-  byId('auth-toggle').textContent = state.registration ? 'Use an existing account' : 'Create a sync account';
-  byId('password').autocomplete = state.registration ? 'new-password' : 'current-password';
-  byId('password').minLength = state.registration ? 8 : 0;
+  byId('auth-toggle').textContent = registration ? 'Use an existing account' : 'Create a sync account';
+  byId('password').autocomplete = registration ? 'new-password' : 'current-password';
+  byId('password').minLength = registration ? 8 : 0;
   authError('');
+}
+
+byId('auth-toggle').addEventListener('click', () => {
+  setRegistration(!state.registration);
   byId('email').focus();
 });
 
