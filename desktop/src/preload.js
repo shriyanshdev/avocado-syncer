@@ -23,7 +23,6 @@ async function invoke(channel, payload) {
 contextBridge.exposeInMainWorld('avocado', {
   getConfig: () => invoke('config:get'),
   callStatus: () => invoke('calling:status'),
-  configureCalling: (settings) => invoke('calling:configure', settings),
   saveCallingNumbers: (numbers) => invoke('calling:set-numbers', numbers),
   startCalls: () => invoke('calling:start'),
   stopCalls: () => invoke('calling:stop'),
