@@ -356,10 +356,59 @@ export async function chatComplete(
   return textFromOpenAi(data);
 }
 
-function transcriptBlock(conversation: Conversation, maxChars = 14000): string {
-  const transcript = Array.isArray(conversation.transcript) ? conversation.transcript : [];
-  const lines = transcript.map((message) => `[${message.id}] ${message.speaker}: ${message.text}`);
-  return truncate(lines.join('\n'), maxChars);
+const TRANSCRIPT_CHUNK_CHARS = 20000;
+const MAX_TRANSCRIPT_CHUNKS = 20;
+interface TranscriptChunk {
+  text: string;
+  messageIds: string[];
+}
+
+/** Split only at message boundaries, except for a single oversized message. */
+export function chunkTranscript(conversation: Conversation, maxChars = TRANSCRIPT_CHUNK_CHARS): TranscriptChunk[] {
+  const messages = Array.isArray(conversation.transcript) ? conversation.transcript : [];
+  const totalChars = messages.reduce((total, message) => total + message.text.length, 0);
+  if (totalChars > maxChars * MAX_TRANSCRIPT_CHUNKS) {
+    throw new LlmError('This transcript is too large to process safely in one request. Split it into smaller conversations and try again.');
+  }
+
+  const chunks: TranscriptChunk[] = [];
+  let lines: string[] = [];
+  let messageIds = new Set<string>();
+  let length = 0;
+  const flush = () => {
+    if (lines.length) {
+      chunks.push({ text: lines.join('\n'), messageIds: [...messageIds] });
+      if (chunks.length > MAX_TRANSCRIPT_CHUNKS) {
+        throw new LlmError('This transcript is too large to process safely in one request. Split it into smaller conversations and try again.');
+      }
+    }
+    lines = [];
+    messageIds = new Set<string>();
+    length = 0;
+  };
+
+  for (const message of messages) {
+    const prefix = `[${message.id}] ${message.speaker}: `;
+    if (prefix.length >= maxChars) {
+      throw new LlmError('A transcript message has oversized speaker or ID metadata and cannot be processed safely.');
+    }
+    let offset = 0;
+    do {
+      const continuedPrefix = offset ? `[${message.id}] ${message.speaker} (continued): ` : prefix;
+      if (continuedPrefix.length >= maxChars) {
+        throw new LlmError('A transcript message has oversized speaker or ID metadata and cannot be processed safely.');
+      }
+      const text = message.text.slice(offset, offset + maxChars - continuedPrefix.length);
+      const line = continuedPrefix + text;
+      if (length + line.length + (lines.length ? 1 : 0) > maxChars) flush();
+      lines.push(line);
+      messageIds.add(message.id);
+      length += line.length + (lines.length > 1 ? 1 : 0);
+      offset += text.length;
+    } while (offset < message.text.length);
+  }
+  flush();
+  return chunks;
 }
 
 function callerPhoneForPrompt(conversation: Conversation): string {
@@ -403,16 +452,26 @@ export async function summarizeConversation(
     'You are Avocado, a warm and precise commitment assistant. Summarize the conversation in 3–6 sentences. ' +
     'Cover what was discussed, what each person promised, and any open questions. Write plain prose, no headings, no bullet lists, no markdown. ' +
     'Do not invent details. Keep names. Earlier calls may be supplied only to explain references in this call; do not summarize those older calls as if they happened now.';
-  const user = [
-    conversationHeader(conversation),
-    '',
-    earlierContextBlock(earlierContext),
-    'Transcript:',
-    transcriptBlock(conversation, 12000),
-  ].join('\n');
-  const text = (await chatComplete(config, [
+  const chunks = chunkTranscript(conversation);
+  const partials: string[] = [];
+  for (let index = 0; index < chunks.length; index += 1) {
+    const chunk = chunks[index];
+    if (!chunk) throw new LlmError('Could not read a transcript section. Try again.');
+    const user = [
+      conversationHeader(conversation),
+      '',
+      earlierContextBlock(earlierContext),
+      chunks.length > 1 ? `Transcript section ${index + 1} of ${chunks.length}:` : 'Transcript:',
+      chunk.text,
+    ].join('\n');
+    partials.push((await chatComplete(config, [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ], { temperature: 0.2, maxTokens: 1200 })).trim());
+  }
+  const text = partials.length === 1 ? partials[0] : (await chatComplete(config, [
     { role: 'system', content: system },
-    { role: 'user', content: user },
+    { role: 'user', content: `Combine these section summaries into one accurate 3–6 sentence summary. Remove duplicates and do not add facts.\n\n${partials.map((item, index) => `Section ${index + 1}: ${item}`).join('\n\n')}` },
   ], { temperature: 0.2, maxTokens: 1200 })).trim();
   if (!text) throw new LlmError('The model returned an empty summary. Try again.');
   return text;
@@ -466,31 +525,50 @@ export async function extractCommitments(
     'Prefer a few high-quality commitments over many weak ones. Use an empty array when none exist. ' +
     'Earlier calls may be supplied only to resolve references such as "him", "her", "the project" or "the usual". ' +
     'Never extract a commitment that exists only in those earlier calls. When a commitment concerns the caller and no phone number is stated, use the caller phone from the conversation header. If that number is masked (contains xx), use it only to identify the caller and leave the suggestion phone null unless the transcript states a full number.';
-  const user = [
-    `Current time: ${now.toISOString()}`,
-    `Timezone: ${timezone}`,
-    '',
-    conversationHeader(conversation),
-    '',
-    earlierContextBlock(options.earlierContext),
-    'Transcript (each line starts with its message id):',
-    transcriptBlock(conversation),
-    '',
-    'Schema:',
-    EXTRACTION_SCHEMA,
-    '',
-    'Return only the JSON object.',
-  ].join('\n');
-
-  const raw = await chatComplete(
-    config,
-    [
-      { role: 'system', content: system },
-      { role: 'user', content: user },
-    ],
-    { temperature: 0, maxTokens: 3000, json: true },
-  );
-  const result = validateExtraction(raw);
+  const chunks = chunkTranscript(conversation);
+  const sourceIds = new Set(conversation.transcript.map((message) => message.id));
+  const suggestions: ValidationResult['suggestions'] = [];
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  for (let index = 0; index < chunks.length; index += 1) {
+    const chunk = chunks[index];
+    if (!chunk) throw new LlmError('Could not read a transcript section. Try again.');
+    const user = [
+      `Current time: ${now.toISOString()}`,
+      `Timezone: ${timezone}`,
+      '',
+      conversationHeader(conversation),
+      '',
+      earlierContextBlock(options.earlierContext),
+      chunks.length > 1 ? `Transcript section ${index + 1} of ${chunks.length} (cite only ids shown below):` : 'Transcript (cite only ids shown below):',
+      chunk.text,
+      '',
+      'Schema:',
+      EXTRACTION_SCHEMA,
+      '',
+      'Return only the JSON object.',
+    ].join('\n');
+    const raw = await chatComplete(
+      config,
+      [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      { temperature: 0, maxTokens: 3000, json: true },
+    );
+    const chunkIds = new Set(chunk.messageIds);
+    const result = validateExtraction(raw, chunkIds.size ? chunkIds : sourceIds);
+    suggestions.push(...result.suggestions);
+    errors.push(...result.errors.filter((error) => !error.includes('No commitments were found.')));
+    warnings.push(...result.warnings);
+  }
+  const result: ValidationResult = {
+    ok: errors.length === 0 && suggestions.length > 0,
+    suggestions,
+    errors: suggestions.length ? errors : [...errors, 'No commitments were found.'],
+    warnings,
+  };
+  const raw = JSON.stringify({ suggestions: result.suggestions });
   return { result, raw, model: modelFor(config) };
 }
 

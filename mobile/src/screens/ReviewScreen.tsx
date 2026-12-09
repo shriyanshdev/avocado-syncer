@@ -15,6 +15,7 @@ import { useNavigation } from '../nav-context';
 import { useStore } from '../store/useStore';
 import {
   CommitmentSuggestion,
+  Conversation,
   SuggestionType,
   TranscriptMessage,
 } from '../types';
@@ -55,6 +56,11 @@ export function ReviewScreen({ conversationId }: { conversationId?: string }) {
   const approveSuggestion = useStore((state) => state.approveSuggestion);
 
   const conversation = conversationId ? conversations.find((item) => item.id === conversationId) : undefined;
+  const conversationById = useMemo(() => new Map(conversations.map((item) => [item.id, item])), [conversations]);
+  const transcriptByConversationId = useMemo(() => new Map(conversations.map((item) => [
+    item.id,
+    new Map((Array.isArray(item.transcript) ? item.transcript : []).map((message) => [message.id, message])),
+  ])), [conversations]);
 
   const pending = useMemo(
     () =>
@@ -173,11 +179,11 @@ export function ReviewScreen({ conversationId }: { conversationId?: string }) {
               key={suggestion.id}
               suggestion={suggestion}
               timezone={profile.timezone}
-              conversationTitle={conversations.find((item) => item.id === suggestion.conversation_id)?.title}
+              conversationTitle={conversationById.get(suggestion.conversation_id)?.title}
               sourceMessages={
-                conversations
-                  .find((item) => item.id === suggestion.conversation_id)
-                  ?.transcript?.filter((message) => suggestion.source_message_ids.includes(message.id)) ?? []
+                suggestion.source_message_ids
+                  .map((id) => transcriptByConversationId.get(suggestion.conversation_id)?.get(id))
+                  .filter((message): message is Conversation['transcript'][number] => Boolean(message))
               }
               onApproved={(message, tone) => toast.show(message, tone)}
             />
@@ -457,7 +463,13 @@ function PendingReviewCard({ suggestion, timezone, conversationTitle, sourceMess
 
       {sourceMessages.length > 0 ? (
         <View>
-          <Pressable onPress={() => setShowSources((value) => !value)} style={styles.sourceToggle}>
+          <Pressable
+            onPress={() => setShowSources((value) => !value)}
+            style={styles.sourceToggle}
+            accessibilityRole="button"
+            accessibilityLabel={`${showSources ? 'Hide' : 'Show'} ${sourceMessages.length} source ${sourceMessages.length === 1 ? 'message' : 'messages'}`}
+            accessibilityState={{ expanded: showSources }}
+          >
             <Ionicons name="chatbubbles-outline" size={13} color={colors.muted} />
             <Text style={styles.sourceToggleText}>
               {showSources ? 'Hide' : 'Show'} {sourceMessages.length} source {sourceMessages.length === 1 ? 'message' : 'messages'}

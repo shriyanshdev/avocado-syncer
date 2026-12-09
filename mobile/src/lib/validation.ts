@@ -103,7 +103,7 @@ export function validateDraft(draft: DraftLike): string[] {
  * strict about types, titles and dates. Items with missing required dates are
  * kept so the user can fix them in Review, with a warning attached.
  */
-export function validateExtraction(input: unknown): ValidationResult {
+export function validateExtraction(input: unknown, sourceMessageIds?: ReadonlySet<string>): ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
   let rawItems: unknown[] = [];
@@ -179,6 +179,20 @@ export function validateExtraction(input: unknown): ValidationResult {
       warnings.push(`Suggestion ${index + 1} needs a contact name.`);
     }
 
+    const sourceIds = asStringArray(obj.source_message_ids ?? obj.source_ids ?? obj.message_ids);
+    if (sourceMessageIds) {
+      const verifiedIds = sourceIds.filter((id) => sourceMessageIds.has(id));
+      if (verifiedIds.length === 0) {
+        errors.push(`Suggestion ${index + 1} has no valid transcript source. It was not added.`);
+        return;
+      }
+      if (verifiedIds.length !== sourceIds.length) {
+        ambiguities.push('Some cited transcript messages could not be verified.');
+        warnings.push(`Suggestion ${index + 1} cited transcript messages that do not exist; invalid citations were removed.`);
+      }
+      sourceIds.splice(0, sourceIds.length, ...verifiedIds);
+    }
+
     suggestions.push({
       type,
       title,
@@ -193,7 +207,7 @@ export function validateExtraction(input: unknown): ValidationResult {
       participants: asStringArray(obj.participants ?? obj.people),
       confidence: asConfidence(obj.confidence),
       ambiguities,
-      source_message_ids: asStringArray(obj.source_message_ids ?? obj.source_ids ?? obj.message_ids),
+      source_message_ids: sourceIds,
     });
   });
 

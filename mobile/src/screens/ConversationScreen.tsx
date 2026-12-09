@@ -128,6 +128,7 @@ export function ConversationScreen({ conversationId }: { conversationId: string 
       }
       resetSuggestions(conversation.id);
       addSuggestions(conversation.id, outcome.result.suggestions);
+      if (outcome.result.errors.length > 0) setError(outcome.result.errors.join(' '));
       toast.show(
         `${outcome.result.suggestions.length} ${outcome.result.suggestions.length === 1 ? 'commitment' : 'commitments'} ready to review.`,
         'success',

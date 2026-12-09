@@ -17,6 +17,8 @@ import {
   validateExtraction,
 } from '../src/lib/validation';
 import { buildSnapshotPayload } from '../src/lib/snapshot';
+import { chunkTranscript, extractCommitments } from '../src/lib/llm';
+import { Conversation } from '../src/types';
 import {
   buildCallerContext,
   parseCallFileName,
@@ -294,6 +296,40 @@ test('valid JSON object is accepted with normalized confidence', () => {
   assert.equal(result.suggestions.length, 2);
   assert.equal(result.suggestions[0]?.confidence, 0.92);
   assert.equal(result.suggestions[1]?.type, 'follow_up');
+});
+
+test('source citations are verified and suggestions without a real source are rejected', () => {
+  const result = validateExtraction(JSON.stringify({ suggestions: [
+    { type: 'task', title: 'Real source', source_message_ids: ['m1'] },
+    { type: 'task', title: 'Invented source', source_message_ids: ['missing'] },
+    { type: 'task', title: 'No source' },
+  ] }), new Set(['m1']));
+  assert.deepEqual(result.suggestions.map((item) => item.title), ['Real source']);
+  assert.deepEqual(result.suggestions[0]?.source_message_ids, ['m1']);
+  assert.equal(result.errors.length, 2);
+});
+
+test('long transcripts are fully chunked with message ids retained', () => {
+  const conversation = {
+    transcript: [
+      { id: 'first', speaker: 'Ana', text: 'a'.repeat(90), at: NOW.toISOString() },
+      { id: 'last', speaker: 'Sam', text: 'keep the final message', at: NOW.toISOString() },
+    ],
+  } as Conversation;
+  const chunks = chunkTranscript(conversation, 64);
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every((chunk) => chunk.text.length <= 64));
+  assert.ok(chunks.some((chunk) => chunk.text.includes('[last] Sam: keep the final message')));
+  assert.equal(chunks.map((chunk) => chunk.text).join('').replace(/\[[^\]]+\] [^:]+(?: \(continued\))?: /g, '').replace(/\n/g, '').length, 112);
+});
+
+test('chunk count is capped even when messages are very short', () => {
+  const conversation = {
+    transcript: Array.from({ length: 200 }, (_, index) => ({
+      id: `m${index}`, speaker: 'A', text: 'x', at: NOW.toISOString(),
+    })),
+  } as Conversation;
+  assert.throws(() => chunkTranscript(conversation, 64), /too large/);
 });
 
 test('fenced JSON is unwrapped', () => {
@@ -648,4 +684,37 @@ test('multiple meetings produce one calendar with two events', () => {
   assert.equal((file.content.match(/BEGIN:VCALENDAR/g) || []).length, 1);
 });
 
-console.log(`\n${passed} smoke checks passed.\n`);
+async function testChunkedExtractionUsesVerifiedSources(): Promise<void> {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (_input, init) => {
+    calls += 1;
+    const request = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
+    const user = request.messages.find((message) => message.role === 'user')?.content ?? '';
+    const sourceId = [...user.matchAll(/^\[([^\]]+)\]/gm)].at(-1)?.[1];
+    assert.ok(sourceId);
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ suggestions: [{ type: 'task', title: `Task ${calls}`, source_message_ids: [sourceId] }] }) } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const conversation = {
+      id: 'conversation', title: 'Long call', source: 'paste', started_at: NOW.toISOString(), duration_sec: 0,
+      participants: ['Ana'], summary: '', created_at: NOW.toISOString(), updated_at: NOW.toISOString(),
+      transcript: [
+        { id: 'first', speaker: 'Ana', text: 'a'.repeat(21000), at: NOW.toISOString() },
+        { id: 'second', speaker: 'Sam', text: 'Please send the file.', at: NOW.toISOString() },
+      ],
+    } as Conversation;
+    const outcome = await extractCommitments(conversation, { provider: 'openai', apiKey: 'test-key' });
+    assert.equal(calls, 2);
+    assert.equal(outcome.result.suggestions.length, 2);
+    assert.deepEqual(outcome.result.suggestions.map((item) => item.source_message_ids.length), [1, 1]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+void testChunkedExtractionUsesVerifiedSources().then(() => {
+  console.log(`\n${passed} smoke checks passed; chunked LLM extraction integration check passed.\n`);
+});

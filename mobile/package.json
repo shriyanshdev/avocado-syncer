@@ -44,5 +44,10 @@
     "@types/react": "~19.3.0",
     "tsx": "^4.20.6",
     "typescript": "~6.0.3"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.8"
+    }
   }
 }
