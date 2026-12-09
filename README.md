@@ -80,6 +80,16 @@ Snapshots are created only when you press Sync on the phone. The desktop app als
 - Windows for the packaged desktop installer (the Electron app itself is cross-platform).
 - Docker Desktop only if you want the PostgreSQL production stack.
 
+## Local sync between PC and Android
+
+Avocado Desktop runs the local bridge on port `8791` and stores synced data in its Windows profile. From a source checkout, install the build dependencies with `npm --prefix backend ci` and `npm --prefix desktop ci`, then launch with `npm --prefix desktop start`. Packaged desktop builds include the bridge.
+
+1. Connect the PC and phone to the same trusted Wi-Fi. In Avocado Desktop, select **Use local sync** and create or sign in to a local sync account. Allow the app on private networks if Windows Firewall prompts.
+2. In the updated Avocado Android app, open **Sync**, enter the phone address displayed by Desktop, and sign in with the same account. A bare private IPv4 address automatically uses port `8791`. An Android emulator can use `10.0.2.2`.
+3. Tap **Sync now** to send call summaries and transcripts. On Desktop, use **Refresh → Call recordings**. Enable **Automatic schedule sync** on Android to exchange schedule entries while the phone app is open.
+
+Keep Avocado Desktop open while syncing. The local connection uses HTTP over your Wi-Fi, and the bridge encrypts snapshots and schedule payloads on disk. The calling assistant still uses the Python outbox and its configured voice providers.
+
 ## 1. Backend
 
 From `backend/`:
@@ -270,6 +280,7 @@ Only the selected STT and LLM providers need keys. All keys are entered on the p
 
 ## Production
 
+- Vercel dashboard and sync API: [Vercel deployment](DEPLOYMENT.md#avocado-sync-on-vercel)
 - Render backend and managed PostgreSQL: [Render deployment](DEPLOYMENT.md#backend-on-render)
 - Backend + PostgreSQL: [DEPLOYMENT.md](DEPLOYMENT.md#1-backend-with-docker-compose)
 - Android EAS builds: [DEPLOYMENT.md](DEPLOYMENT.md#2-android-with-eas)

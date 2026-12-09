@@ -8,11 +8,15 @@
   "author": "Avocado",
   "main": "src/main.js",
   "scripts": {
+    "build:bridge": "npm --prefix ../backend run build",
+    "prestart": "npm run build:bridge",
     "start": "electron .",
+    "predist": "npm run build:bridge",
     "dist": "electron-builder --win nsis",
     "smoke": "node scripts/smoke.mjs",
     "smoke:calling": "node scripts/calling-smoke.cjs",
-    "lint": "node --check src/main.js && node --check src/calling.js && node --check src/preload.js && node --check src/renderer/app.js",
+    "smoke:local-sync": "npm run build:bridge && node scripts/local-sync-smoke.cjs",
+    "lint": "node --check src/main.js && node --check src/calling.js && node --check src/local-bridge.js && node --check src/preload.js && node --check src/renderer/app.js",
     "icon": "node scripts/generate-icon.mjs"
   },
   "devDependencies": {
@@ -36,7 +40,32 @@
       "!**/node_modules/**/{test,__tests__,tests,example,examples}/**"
     ],
     "extraResources": [
-      { "from": "../syncer/syncer.py", "to": "syncer/syncer.py" }
+      { "from": "../syncer/syncer.py", "to": "syncer/syncer.py" },
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": [
+          "package.json",
+          "dist/application.js",
+          "dist/config.js",
+          "web/*",
+          "dist/db/**/*.js",
+          "dist/lib/**/*.js",
+          "dist/routes/**/*.js"
+        ]
+      },
+      {
+        "from": "../backend/node_modules",
+        "to": "backend/node_modules",
+        "filter": [
+          "**/*",
+          "!@esbuild/**/*",
+          "!esbuild/**/*",
+          "!tsx/**/*",
+          "!typescript/**/*",
+          "!@types/**/*"
+        ]
+      }
     ],
     "win": {
       "target": [

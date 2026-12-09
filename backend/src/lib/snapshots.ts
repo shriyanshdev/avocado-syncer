@@ -40,7 +40,7 @@ export interface SnapshotDetail extends SnapshotMetadata {
 
 export class SnapshotTooLargeError extends Error {}
 
-export function metadata(row: SnapshotRow): SnapshotMetadata {
+export function metadata(row: Omit<SnapshotRow, 'payload'>): SnapshotMetadata {
   let device: Record<string, string> = {};
   try {
     const parsed: unknown = JSON.parse(row.device_json);
@@ -142,8 +142,9 @@ export async function trimSnapshots(db: Database, userId: string, keep: number):
 }
 
 export async function listSnapshots(db: Database, userId: string): Promise<SnapshotMetadata[]> {
-  const rows = await db.all<SnapshotRow>(
-    'SELECT * FROM snapshots WHERE user_id = ? ORDER BY created_at DESC',
+  const rows = await db.all<Omit<SnapshotRow, 'payload'>>(
+    `SELECT id, user_id, created_at, size_bytes, checksum, schema_version, encrypted, device_json
+     FROM snapshots WHERE user_id = ? ORDER BY created_at DESC`,
     [userId]
   );
   return rows.map(metadata);

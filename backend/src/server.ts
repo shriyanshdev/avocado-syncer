@@ -1,5 +1,5 @@
 import { loadConfig, loadEnvFile } from './config.js';
-import { buildApp } from './app.js';
+import { buildApp } from './application.js';
 
 loadEnvFile();
 

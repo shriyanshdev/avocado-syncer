@@ -1431,6 +1431,16 @@
 
   /* ------------------------------- Settings ------------------------- */
 
+  function localSyncHint() {
+    const bridge = state.config?.localSync;
+    if (!bridge || state.config.serverUrl !== bridge.desktopUrl) {
+      return 'Use the same sync server on both devices.';
+    }
+    if (bridge.error) return bridge.error;
+    if (!bridge.phoneUrls.length) return 'Connect this PC to the same Wi-Fi as your phone to see its sync address.';
+    return 'On your phone, open Sync and enter one of these addresses: ' + bridge.phoneUrls.join(' or ');
+  }
+
   function viewSettings() {
     const me = obj(state.me);
     const name = nonEmpty(me.display_name, str(me.email).split('@')[0] || 'Your account');
@@ -1462,9 +1472,10 @@
             <div class="field">
               <label for="settings-server-url">Server URL</label>
               <input id="settings-server-url" type="url" inputmode="url" value="${esc(serverUrl)}" spellcheck="false" required />
-              <p class="field-hint">Default: http://127.0.0.1:8000</p>
+              <p class="field-hint">${esc(localSyncHint())}</p>
             </div>
             <p id="settings-server-error" class="form-error hidden" role="alert"></p>
+            <button type="button" class="btn btn-ghost" data-action="use-local-sync">Use local sync</button>
             <button type="submit" class="btn btn-primary">Save server URL</button>
           </form>
         </section>
@@ -1624,10 +1635,8 @@
     if (settingsServer) settingsServer.value = serverUrl;
     const notifications = $('#settings-notifications');
     if (notifications) notifications.checked = state.config.notificationsEnabled !== false;
-    if (!state.config.encryptionAvailable) {
-      const hint = $('#server-hint');
-      if (hint) hint.textContent = 'OS keystore unavailable: your session will not persist after the app closes.';
-    }
+    const hint = $('#server-hint');
+    if (hint) hint.textContent = localSyncHint();
   }
 
   function showAuth(notice = '') {
@@ -1921,14 +1930,10 @@
 
   async function handleAuthServerSave() {
     const input = $('#auth-server-url');
-    const hint = $('#server-hint');
     setAuthError('');
     try {
       state.config = await api.setServerUrl(input.value);
-      input.value = state.config.serverUrl;
-      hint.textContent = state.config.encryptionAvailable
-        ? 'Server saved. Sign in with the account from that server.'
-        : 'Server saved. OS keystore unavailable: this session will be kept in memory only.';
+      applyConfigToForms();
       setAuthNotice('Server URL saved.');
     } catch (error) {
       setAuthError(error.message || 'Could not save the server URL.');
@@ -1940,6 +1945,24 @@
     if (!element) return;
     element.textContent = str(message);
     element.classList.toggle('hidden', !message);
+  }
+
+  async function useLocalSync(button) {
+    const url = state.config?.localSync?.desktopUrl;
+    if (!url) return;
+    const previous = state.config.serverUrl;
+    button.disabled = true;
+    try {
+      state.config = await api.setServerUrl(url);
+      if (state.me && previous !== url) showAuth('Local sync is ready. Sign in or create a local sync account.');
+      else if (state.me) render();
+      else applyConfigToForms();
+    } catch (error) {
+      if (state.me) setFormError('settings-server-error', error.message);
+      else setAuthError(error.message);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   async function handleSettingsServer(event) {
@@ -2078,6 +2101,7 @@
       if (!actionButton) return;
       const action = actionButton.dataset.action;
 
+      if (action === 'use-local-sync') return useLocalSync(actionButton);
       if (action.startsWith('voice-')) return callingAction(action, actionButton);
 
       if (action === 'recording') {

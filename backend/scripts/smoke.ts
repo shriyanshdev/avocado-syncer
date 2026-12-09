@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/application.js';
 import { loadConfig } from '../src/config.js';
 import { createDatabase } from '../src/db/index.js';
 

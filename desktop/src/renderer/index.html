@@ -112,10 +112,11 @@
           <div class="field server-field">
             <label for="auth-server-url">Server URL</label>
             <div class="inline-input">
-              <input id="auth-server-url" name="server_url" type="url" inputmode="url" placeholder="http://127.0.0.1:8000" spellcheck="false" />
+              <input id="auth-server-url" name="server_url" type="url" inputmode="url" placeholder="http://127.0.0.1:8791" spellcheck="false" />
               <button type="button" id="auth-save-server" class="btn btn-ghost btn-compact">Save</button>
             </div>
-            <p id="server-hint" class="field-hint">Use the same backend address the phone app synced to.</p>
+            <p id="server-hint" class="field-hint"></p>
+            <button type="button" class="btn btn-ghost btn-compact" data-action="use-local-sync">Use local sync</button>
           </div>
 
           <p id="auth-notice" class="form-notice hidden" role="status"></p>

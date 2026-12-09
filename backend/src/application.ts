@@ -14,11 +14,13 @@ import { registerSyncRoutes } from './routes/sync.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerAuditRoutes } from './routes/audit.js';
 import { registerScheduleRoutes } from './routes/schedule.js';
+import { registerDashboardRoutes } from './routes/dashboard.js';
 
 export interface BuildAppOptions {
   config?: AppConfig;
   database?: Database;
   logger?: boolean;
+  allowPeer?: (address: string | undefined) => boolean;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -43,8 +45,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         : randomUUID();
     },
     requestIdHeader: 'x-request-id',
-    trustProxy: config.environment === 'production'
+    trustProxy: config.environment === 'production' && !options.allowPeer
   });
+
+  const allowPeer = options.allowPeer;
+  if (allowPeer) {
+    app.addHook('onRequest', async (request, reply) => {
+      if (!allowPeer(request.socket.remoteAddress)) {
+        return reply.code(403).send({ detail: 'The desktop sync bridge is available on the local network.' });
+      }
+    });
+  }
 
   await app.register(helmet, {
     contentSecurityPolicy: false,
@@ -97,6 +108,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     reply.header('Permissions-Policy', 'microphone=(), camera=(), geolocation=()');
     if (request.url.startsWith('/api/')) {
       reply.header('Cache-Control', 'no-store');
+      if (config.apiResponseMaxBytes && typeof payload === 'string' &&
+          Buffer.byteLength(payload) > config.apiResponseMaxBytes) {
+        reply.code(413).type('application/json');
+        return JSON.stringify({ detail: 'This result is too large for the hosted sync service.' });
+      }
     }
     return payload;
   });
@@ -124,6 +140,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerSyncRoutes(app, deps);
   await registerAuditRoutes(app, deps);
   await registerScheduleRoutes(app, deps);
+  registerDashboardRoutes(app);
 
   app.get('/api/docs', async (_request, reply) => {
     return reply.type('text/html; charset=utf-8').send(docsHtml);

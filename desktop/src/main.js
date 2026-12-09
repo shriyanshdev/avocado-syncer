@@ -16,8 +16,9 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const { createCalling, normalizeCallingNumbers } = require('./calling');
+const { BRIDGE_URL, createLocalBridge } = require('./local-bridge');
 
-const DEFAULT_SERVER_URL = 'http://127.0.0.1:8000';
+const DEFAULT_SERVER_URL = BRIDGE_URL;
 const API_PREFIX = '/api/v1';
 const REQUEST_TIMEOUT_MS = 20000;
 const NOTIFICATION_POLL_MS = 60 * 1000;
@@ -53,6 +54,10 @@ let refreshInFlight = null;
 let notificationTimer = null;
 let voiceUser = null;
 let sessionGeneration = 0;
+const localBridge = createLocalBridge({
+  backend: app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.join(__dirname, '..', '..', 'backend'),
+  directory: path.join(app.getPath('userData'), 'local-sync')
+});
 const calling = createCalling({
   getNumbers: () => config.callingNumbers,
   script: app.isPackaged
@@ -166,6 +171,7 @@ async function saveConfig(next = config) {
 function publicConfig() {
   return {
     serverUrl: config.serverUrl,
+    localSync: localBridge.status(),
     notificationsEnabled: config.notificationsEnabled,
     version: app.getVersion(),
     hasSession: Boolean(refreshToken || accessToken),
@@ -292,7 +298,16 @@ function friendlyDetail(detail) {
 }
 
 async function sendJson(pathname, { method = 'GET', body, token, timeout = REQUEST_TIMEOUT_MS } = {}) {
-  const url = `${config.serverUrl}${API_PREFIX}${pathname}`;
+  const serverUrl = config.serverUrl;
+  if (serverUrl === BRIDGE_URL) {
+    try {
+      await localBridge.start();
+    } catch (error) {
+      throw new ApiError(error.message);
+    }
+    if (config.serverUrl !== serverUrl) throw new ApiError('The sync server changed. Try again.');
+  }
+  const url = `${serverUrl}${API_PREFIX}${pathname}`;
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -568,10 +583,12 @@ function registerIpc() {
 
   handle('config:set-server-url', async ({ url }) => {
     const next = normalizeServerUrl(url);
+    if (next === BRIDGE_URL) await localBridge.start();
     if (next !== config.serverUrl) {
       await clearSession();
       config.serverUrl = next;
       await saveConfig();
+      if (next !== BRIDGE_URL) await localBridge.stop();
     }
     return publicConfig();
   });
@@ -796,6 +813,7 @@ if (!gotLock) {
     if (process.platform === 'win32') app.setAppUserModelId('com.avocado.desktop');
     Menu.setApplicationMenu(null);
     loadConfig();
+    if (config.serverUrl === BRIDGE_URL) await localBridge.start().catch(() => {});
     await loadStoredRefreshToken();
     applySecurity();
     registerIpc();
@@ -808,6 +826,7 @@ if (!gotLock) {
   });
 
   app.on('will-quit', () => {
+    void localBridge.stop().catch(() => {});
     calling.reset();
     stopNotificationPolling();
   });

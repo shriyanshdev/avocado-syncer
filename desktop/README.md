@@ -8,7 +8,7 @@ The **Calling** panel runs the Twilio schedule assistant, previews Gemini and El
 
 - Node.js 22.13+ (built and tested with Node 22)
 - npm
-- An Avocado backend reachable at `http://127.0.0.1:8000` by default, or your own HTTPS server URL
+- For source builds, install the sibling backend dependencies once with `npm --prefix ../backend ci` from `desktop/`
 - A phone account with at least one sync (the app still starts and works without one)
 
 ## Commands
@@ -37,9 +37,9 @@ The installer is unsigned until a code-signing certificate is configured, so Win
 
 ## First run
 
-1. Start the backend (see the repository `README.md`).
-2. Run `npm start`.
-3. Enter the server URL, then sign in with the account you use in the phone app — or create an account here. Both use the same backend.
+1. Run `npm start` from `desktop/`, or open a packaged build with local sync.
+2. Select **Use local sync** and create or sign in to a local sync account. The app displays the phone address on port `8791`.
+3. On the same trusted Wi-Fi, enter that address in Android's **Sync** screen and sign in to the same account.
 4. Sync once from the phone (**Sync → Sync now**). Press **Refresh** in the desktop app.
 
 Snapshots are immutable. Use the snapshot picker in the header to inspect an older sync. **Changes** compares the latest snapshot with the previous one by default; pick any two snapshots to compare something else.

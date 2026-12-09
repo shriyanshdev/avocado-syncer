@@ -4,7 +4,7 @@ The Calling panel runs in Avocado Desktop. Twilio transcribes each spoken turn, 
 
 ## Set it up
 
-1. Update and start the Avocado backend. If schema creation is disabled, run `npm run build` followed by `node dist/db/migrate.js` in `backend/` before starting it.
+1. In Avocado Desktop, select **Use local sync**. The app starts the bridge and displays the Wi-Fi address to enter in Android's **Sync** screen. Use the same Avocado account on both devices.
 2. Install Python 3 on the PC. The desktop app launches the Python syncer and uses only its standard library. Set `AVOCADO_PYTHON` if the `python` command is unavailable.
 3. Set the environment variables below in the PowerShell session where you launch Avocado Desktop. Use the Twilio account Auth Token for webhook verification. Keep the PIN and provider keys private.
 

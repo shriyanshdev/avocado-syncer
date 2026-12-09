@@ -343,18 +343,18 @@ export function SyncScreen() {
             <Ionicons name="server-outline" size={18} color={colors.deep} />
           </View>
           <View style={styles.flex}>
-            <Text style={styles.cardTitle}>Desktop server</Text>
-            <Text style={styles.cardCaption}>Use the computer's LAN address, not localhost.</Text>
+            <Text style={styles.cardTitle}>Desktop sync</Text>
+            <Text style={styles.cardCaption}>
+              {signedIn ? 'Sign out to change the sync address.' : 'On the same Wi-Fi, enter the phone address shown in Avocado Desktop.'}
+            </Text>
           </View>
         </View>
         <Field
-          label="Server URL"
+          label="PC address or server URL"
           value={serverUrl}
-          onChangeText={(value) => {
-            setServerUrl(value);
-            updateSettings({ sync_server_url: value });
-          }}
-          placeholder="http://192.168.1.20:8000"
+          editable={!checking && !signedIn && !busy}
+          onChangeText={setServerUrl}
+          placeholder="192.168.1.20"
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
@@ -370,7 +370,7 @@ export function SyncScreen() {
             style={styles.testButton}
           />
           <Text style={styles.urlHint}>
-            Android emulator: http://10.0.2.2:8000{'\n'}Physical phone: your PC's LAN IP
+            Open Avocado Desktop while you sync.
           </Text>
         </View>
       </Card>

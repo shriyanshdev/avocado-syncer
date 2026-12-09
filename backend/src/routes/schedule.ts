@@ -4,7 +4,6 @@ import type { AppConfig } from '../config.js';
 import type { Database } from '../db/index.js';
 import { requireUser } from '../lib/auth.js';
 import { decryptPayload, encryptPayload, encryptWithoutKey } from '../lib/crypto.js';
-import { scheduleHtml, scheduleScript } from '../lib/schedule-page.js';
 
 const dateTime = z.iso.datetime({ offset: true });
 const entry = z.object({
@@ -93,9 +92,4 @@ export async function registerScheduleRoutes(app: FastifyInstance, { db, config 
     return reply.code(204).send();
   });
 
-  app.get('/schedule', async (_request, reply) => reply
-    .header('Cache-Control', 'no-store')
-    .header('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
-    .type('text/html; charset=utf-8').send(scheduleHtml));
-  app.get('/schedule.js', async (_request, reply) => reply.type('application/javascript; charset=utf-8').send(scheduleScript));
 }

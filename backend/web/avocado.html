@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="See the schedule and call notes synced from your Avocado apps.">
+  <title>Avocado Sync</title>
+  <link rel="stylesheet" href="./avocado.css">
+  <script src="./avocado.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="mark" aria-hidden="true"></span><span>Avocado<span class="brand-sub">SYNC</span></span></div>
+      <nav id="navigation" aria-label="Dashboard" hidden>
+        <button type="button" data-view="overview" aria-current="page"><span aria-hidden="true">◫</span> Overview</button>
+        <button type="button" data-view="schedule"><span aria-hidden="true">▦</span> Schedule</button>
+        <button type="button" data-view="recordings"><span aria-hidden="true">≡</span> Call recordings</button>
+      </nav>
+      <div class="sidebar-footer" id="session-panel" hidden>
+        <span class="avatar" id="avatar" aria-hidden="true"></span>
+        <div><strong id="account-name"></strong><small id="account-mode"></small></div>
+      </div>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <div class="topbar">
+        <span id="breadcrumb">Avocado Sync</span>
+        <div class="actions" id="session-actions" hidden>
+          <button class="button secondary" id="refresh" type="button">Refresh</button>
+          <button class="button secondary" id="sign-out" type="button">Sign out</button>
+        </div>
+      </div>
+
+      <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+        <div class="welcome-copy">
+          <p class="eyebrow">PHONE · DESKTOP · WEB</p>
+          <h1 id="welcome-title">Your day,<br>in sync.</h1>
+          <p>See the plans and call notes you’ve synced from Avocado, together in one place.</p>
+          <button class="button secondary" id="demo" type="button">Explore the demo</button>
+        </div>
+        <div class="login-card">
+          <h2 id="auth-title">Sign in</h2>
+          <p id="auth-copy">Use the same Avocado account on your phone and PC.</p>
+          <form id="auth-form">
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+            <button class="button primary" id="auth-submit" type="submit">Sign in</button>
+            <p id="auth-error" class="error" role="alert" hidden></p>
+          </form>
+          <button id="auth-toggle" class="text-button" type="button">Create a sync account</button>
+        </div>
+      </section>
+
+      <section id="workspace" aria-labelledby="page-title" hidden>
+        <header class="hero">
+          <p id="page-kicker" class="eyebrow"></p>
+          <h1 id="page-title" tabindex="-1"></h1>
+          <p id="page-description"></p>
+        </header>
+        <p id="sync-status" class="sync-status" role="status" aria-live="polite"></p>
+        <div id="overview">
+          <div class="stats" aria-label="Schedule summary">
+            <section class="stat"><span>Open tasks</span><strong id="tasks-count">—</strong></section>
+            <section class="stat"><span>Upcoming meetings</span><strong id="meetings-count">—</strong></section>
+            <section class="stat"><span>Synced snapshots</span><strong id="snapshots-count">—</strong></section>
+          </div>
+          <div class="overview-grid">
+            <section class="panel" aria-labelledby="agenda-title">
+              <div class="panel-heading"><h2 id="agenda-title">Coming up</h2><button type="button" class="text-button" data-view="schedule">Full schedule</button></div>
+              <div id="agenda"></div>
+            </section>
+            <section class="panel" aria-labelledby="activity-title">
+              <div class="panel-heading"><h2 id="activity-title">Recent syncs</h2></div>
+              <div id="activity"></div>
+            </section>
+          </div>
+        </div>
+        <section id="schedule" class="panel" aria-labelledby="schedule-title" hidden>
+          <div class="panel-heading"><h2 id="schedule-title">Schedule entries</h2></div>
+          <div class="filters">
+            <label>Search schedule<input id="schedule-search" type="search" placeholder="Search by title or detail"></label>
+            <label>Entry type<select id="kind">
+              <option value="">All types</option><option value="task">Tasks</option><option value="meeting">Meetings</option>
+              <option value="reminder">Reminders</option><option value="follow_up">Follow-ups</option>
+            </select></label>
+          </div>
+          <div id="schedule-results"></div>
+        </section>
+        <section id="recordings" class="panel" aria-labelledby="recordings-title" hidden>
+          <div class="panel-heading"><h2 id="recordings-title">Recordings in the latest snapshot</h2></div>
+          <div class="filters"><label>Find a recording<input id="recordings-search" type="search" placeholder="Search by title or caller"></label></div>
+          <div id="recordings-results"></div>
+        </section>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

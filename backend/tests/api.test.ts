@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
+import { buildApp } from '../src/application.js';
 import { loadConfig, type AppConfig } from '../src/config.js';
 import { createDatabase, type Database } from '../src/db/index.js';
 
@@ -94,7 +94,41 @@ test('the schedule feed keeps phone edits and confirmed call entries scoped to t
   assert.deepEqual((await get(other)).json().items, []);
   assert.equal((await post('/mobile', owner, { ...phone, items: [] })).statusCode, 200);
   assert.deepEqual((await get(owner)).json().items, [{ ...call, source: 'call' }]);
-  assert.match((await app.inject({ url: '/schedule' })).body, /Your schedule/);
+  assert.match((await app.inject({ url: '/schedule' })).body, /Avocado Sync/);
+});
+
+test('the dashboard shell is public while sync data requires an account', async () => {
+  const root = await app.inject({ url: '/' });
+  assert.equal(root.statusCode, 200);
+  assert.match(root.body, /Explore the demo/);
+  assert.match(root.headers['content-security-policy'] as string, /script-src 'self'/);
+  assert.equal(root.headers['cache-control'], 'no-store');
+  assert.equal((await app.inject({ url: '/avocado.js' })).statusCode, 200);
+  assert.equal((await app.inject({ url: '/avocado.html' })).statusCode, 404);
+  assert.equal((await app.inject({ url: '/api/v1/sync/snapshots' })).statusCode, 401);
+});
+
+test('Vercel requires Postgres and secrets and keeps API responses under the hosted budget', async () => {
+  assert.throws(() => loadConfig({ VERCEL: '1' }), /PostgreSQL/);
+  const environment = { VERCEL: '1', DATABASE_URL: 'postgresql://placeholder/avocado' };
+  assert.throws(() => loadConfig(environment), /SECRET_KEY/);
+  const hostedConfig = loadConfig({
+    ...environment, SECRET_KEY: config.secretKey, ENCRYPTION_KEY: config.encryptionKey
+  });
+  assert.equal(hostedConfig.environment, 'production');
+  assert.equal(hostedConfig.dbAutoCreate, false);
+  assert.equal(hostedConfig.snapshotMaxBytes, 4_000_000);
+  assert.equal(hostedConfig.apiResponseMaxBytes, 4_100_000);
+
+  const hosted = await buildApp({ config: { ...hostedConfig, apiResponseMaxBytes: 100 }, database: db, logger: false });
+  hosted.get('/api/v1/test-large-result', async () => ({ transcript: 'x'.repeat(120) }));
+  try {
+    const oversized = await hosted.inject('/api/v1/test-large-result');
+    assert.equal(oversized.statusCode, 413);
+    assert.match(oversized.json().detail, /too large/);
+  } finally {
+    await hosted.close();
+  }
 });
 
 function snapshotPayload(overrides: Record<string, unknown> = {}) {

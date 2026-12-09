@@ -75,7 +75,7 @@ class PostgresDatabase implements Database {
   constructor(databaseUrl: string) {
     this.pool = new pg.Pool({
       connectionString: databaseUrl,
-      max: Number(process.env.PG_POOL_MAX ?? 10),
+      max: Number(process.env.PG_POOL_MAX ?? (process.env.VERCEL === '1' ? 2 : 10)),
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
       allowExitOnIdle: true

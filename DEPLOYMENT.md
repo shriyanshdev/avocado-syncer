@@ -8,6 +8,19 @@ This guide covers a production deployment of the three pieces:
 
 The phone remains local-first. Press **Sync now** to upload a snapshot. You can separately enable automatic schedule sync.
 
+## Avocado Sync on Vercel
+
+The Avocado dashboard and sync API share the `backend/` Fastify project. The dashboard opens at `/` or `/schedule`. Its demo uses sample data in the browser. Live schedules, sync history, and call transcripts require an Avocado account.
+
+1. Import the Git repository into Vercel. Set **Root Directory** to `backend`. The project declares the Fastify preset and uses `src/server.ts` as its entry point. [Fastify on Vercel](https://vercel.com/docs/frameworks/backend/fastify)
+2. Connect persistent PostgreSQL. Set `DATABASE_URL` to the provider’s PostgreSQL connection URL. Set independent random `SECRET_KEY` and `ENCRYPTION_KEY` values of at least 32 characters each. Keep the encryption key stable across deployments and back it up separately from the database. [Postgres on Vercel](https://vercel.com/docs/postgres)
+3. Apply schema changes against the target database before the first deploy and whenever the schema changes. From `backend/`, install dependencies, run `npm run build`, set `DATABASE_URL`, `SECRET_KEY`, and `ENCRYPTION_KEY` in your shell, and run `node dist/db/migrate.js`.
+4. Open the deployment URL and check `/api/v1/ready`. Sign in or create an account on the dashboard. Enter that same HTTPS base URL in Android and Desktop sync settings, then sign in with the same account. The desktop Python syncer uses the selected server URL.
+
+Vercel mode requires PostgreSQL and encryption credentials. It limits new snapshot data to 4 MB and rejects API results above 4.1 MB, with room for the response envelope under Vercel’s default 4.5 MB limit. Snapshot uploads contain transcript text and metadata. Raw recordings stay off the relay. [Vercel Functions limits](https://vercel.com/docs/functions/limitations)
+
+Run `npm --prefix backend test` for the API tests. To run the browser smoke test, install the existing desktop development dependencies, build with `npm --prefix backend run build`, and run `node backend/tests/dashboard-smoke.mjs` from the repository root. The test uses Edge by default. Set `AVOCADO_BROWSER_PATH` to use another installed Chromium browser.
+
 ## Backend on Render
 
 The root `render.yaml` Blueprint creates a free Docker web service and a free private PostgreSQL database in Singapore. The web service sleeps after 15 minutes without traffic, and the first request after idle can take about a minute. The 1 GB database expires after 30 days. Render allows one free PostgreSQL database per workspace. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render free plan limits](https://render.com/docs/free)

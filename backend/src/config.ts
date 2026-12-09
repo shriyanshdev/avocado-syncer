@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 const DEV_SECRET = 'dev-only-secret-change-me-000000000000000000000000';
 const DEV_ENCRYPTION = 'dev-only-encryption-key-change-me-0000000000000000';
+const HOSTED_PAYLOAD_LIMIT = 4_000_000;
 
 const envSchema = z.object({
   ENVIRONMENT: z.enum(['development', 'test', 'production']).default('development'),
@@ -38,6 +39,7 @@ export interface AppConfig {
   refreshTokenDays: number;
   keepSnapshots: number;
   snapshotMaxBytes: number;
+  apiResponseMaxBytes: number | null;
   rateLimitPerMinute: number;
   corsOrigins: string[];
 }
@@ -45,7 +47,10 @@ export interface AppConfig {
 export class ConfigError extends Error {}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const parsed = envSchema.safeParse(env);
+  const hosted = env.VERCEL === '1';
+  const parsed = envSchema.safeParse(hosted ? {
+    ...env, ENVIRONMENT: 'production', DB_AUTO_CREATE: 'false', CORS_ORIGINS: env.CORS_ORIGINS ?? ''
+  } : env);
   if (!parsed.success) {
     const detail = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
     throw new ConfigError(`Invalid environment configuration: ${detail}`);
@@ -53,6 +58,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const value = parsed.data;
   const isProduction = value.ENVIRONMENT === 'production';
 
+  if (hosted && !/^postgres(?:ql)?:\/\//.test(value.DATABASE_URL)) {
+    throw new ConfigError('Set DATABASE_URL to persistent PostgreSQL for this Vercel deployment.');
+  }
   if (isProduction) {
     if (value.SECRET_KEY === DEV_SECRET || value.SECRET_KEY.length < 32) {
       throw new ConfigError('SECRET_KEY must be set to a strong, independent value in production.');
@@ -74,7 +82,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     accessTokenMinutes: value.ACCESS_TOKEN_MINUTES,
     refreshTokenDays: value.REFRESH_TOKEN_DAYS,
     keepSnapshots: value.KEEP_SYNC_SNAPSHOTS,
-    snapshotMaxBytes: value.SNAPSHOT_MAX_BYTES,
+    snapshotMaxBytes: hosted ? Math.min(value.SNAPSHOT_MAX_BYTES, HOSTED_PAYLOAD_LIMIT) : value.SNAPSHOT_MAX_BYTES,
+    apiResponseMaxBytes: hosted ? HOSTED_PAYLOAD_LIMIT + 100_000 : null,
     rateLimitPerMinute: value.RATE_LIMIT_PER_MINUTE,
     corsOrigins: value.CORS_ORIGINS.split(',')
       .map((origin) => origin.trim())
