@@ -83,6 +83,8 @@ const notifiedKeys = new Set();
 
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 const authPath = () => path.join(app.getPath('userData'), 'auth.bin');
+const callingSecretsPath = () => path.join(app.getPath('userData'), 'calling-secrets.bin');
+const callingFields = ['AVOCADO_VOICE_URL', 'TWILIO_AUTH_TOKEN', 'GEMINI_API_KEY', 'ELEVENLABS_API_KEY', 'ELEVENLABS_VOICE_ID'];
 const rendererDir = path.join(__dirname, 'renderer');
 const rendererDirUrl = `${pathToFileURL(rendererDir).href}/`;
 
@@ -564,6 +566,30 @@ function handle(channel, fn) {
 
 function registerIpc() {
   handle('config:get', async () => publicConfig());
+  handle('calling:configure', async (input) => {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is unavailable.');
+    if (calling.status().running) throw new Error('Stop listening before changing call settings.');
+    const saved = {};
+    try { Object.assign(saved, JSON.parse(safeStorage.decryptString(await fsp.readFile(callingSecretsPath())))); } catch (error) {
+      if (error.code !== 'ENOENT') throw new Error('Saved call settings could not be opened.');
+    }
+    for (const key of callingFields) {
+      const value = input[key];
+      if (typeof value === 'string' && value.trim()) {
+        if (value.length > 2048 || /[\r\n]/.test(value)) throw new Error('Check the call settings and try again.');
+        saved[key] = value.trim();
+      }
+    }
+    if (saved.AVOCADO_VOICE_URL) {
+      let url;
+      try { url = new URL(saved.AVOCADO_VOICE_URL); } catch { throw new Error('Enter a valid public HTTPS tunnel URL.'); }
+      if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Enter only the public HTTPS tunnel origin.');
+      saved.AVOCADO_VOICE_URL = url.origin;
+    }
+    await writeFileAtomic(callingSecretsPath(), safeStorage.encryptString(JSON.stringify(saved)));
+    for (const key of callingFields) if (saved[key]) process.env[key] = saved[key];
+    return { ok: true };
+  });
   handle('calling:status', async () => ({
     ...calling.status(),
     numbers: config.callingNumbers || {
@@ -860,6 +886,14 @@ if (!gotLock) {
     if (process.platform === 'win32') app.setAppUserModelId('com.avocado.desktop');
     Menu.setApplicationMenu(null);
     loadConfig();
+    if (safeStorage.isEncryptionAvailable()) {
+      try {
+        const saved = JSON.parse(safeStorage.decryptString(await fsp.readFile(callingSecretsPath())));
+        for (const key of callingFields) if (typeof saved[key] === 'string') process.env[key] = saved[key];
+      } catch (error) {
+        if (error.code !== 'ENOENT') console.error('Could not load saved call settings.');
+      }
+    }
     if (config.serverUrl === BRIDGE_URL) await localBridge.start().catch(() => {});
     await loadStoredRefreshToken();
     applySecurity();

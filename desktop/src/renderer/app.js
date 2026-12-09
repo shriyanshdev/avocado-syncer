@@ -616,6 +616,14 @@
       '<div class="voice-actions"><button type="button" class="btn btn-ghost" data-action="voice-sync">Sync schedule</button>',
       '<button type="button" class="btn btn-ghost" data-action="voice-site">Open schedule website</button></div>',
       '<p class="form-error hidden" id="voice-error" role="alert"></p></div>',
+      '<form id="voice-credentials" class="card voice-controls"><h3>Call service settings</h3>',
+      '<p class="muted">Saved securely on this PC. Leave a field blank to keep its current value.</p>',
+      '<label class="field">Public HTTPS tunnel URL <input name="AVOCADO_VOICE_URL" type="url" placeholder="https://your-tunnel.example" autocomplete="off"></label>',
+      '<label class="field">Twilio auth token <input name="TWILIO_AUTH_TOKEN" type="password" autocomplete="new-password"></label>',
+      '<label class="field">Gemini API key <input name="GEMINI_API_KEY" type="password" autocomplete="new-password"></label>',
+      '<label class="field">ElevenLabs API key <input name="ELEVENLABS_API_KEY" type="password" autocomplete="new-password"></label>',
+      '<label class="field">ElevenLabs voice ID <input name="ELEVENLABS_VOICE_ID" autocomplete="off"></label>',
+      '<button class="btn btn-primary">Save call settings</button> <span id="voice-credentials-status" role="status"></span></form>',
       '<form id="voice-numbers" class="card voice-controls"><h3>Phone numbers</h3>',
       '<label class="field" for="voice-twilio-number">Twilio number <input id="voice-twilio-number" type="tel" autocomplete="off" placeholder="+12025550100" required></label>',
       '<label class="field" for="voice-caller-numbers">Allowed callers <textarea id="voice-caller-numbers" rows="3" placeholder="One number with country code per line"></textarea></label>',
@@ -2054,6 +2062,19 @@
       else if (event.target.id === 'password-form') handlePasswordChange(event);
       else if (event.target.id === 'voice-preview') void previewCalling(event);
       else if (event.target.id === 'voice-numbers') void saveCallingNumbers(event);
+      else if (event.target.id === 'voice-credentials') {
+        event.preventDefault();
+        const form = event.target;
+        const button = form.querySelector('button');
+        const status = $('#voice-credentials-status');
+        button.disabled = true;
+        status.textContent = '';
+        void api.configureCalling(Object.fromEntries(new FormData(form))).then(() => {
+          form.reset();
+          status.textContent = 'Call settings saved.';
+        }).catch((error) => { status.textContent = error.message || 'Could not save settings.'; })
+          .finally(() => { button.disabled = false; });
+      }
     });
 
     $('#snapshot-select').addEventListener('change', async (event) => {
