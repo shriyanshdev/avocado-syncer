@@ -1,4 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "fastify"
+  "framework": "fastify",
+  "functions": {
+    "src/server.ts": {
+      "includeFiles": "web/assets/fonts/*.woff2"
+    }
+  }
 }
