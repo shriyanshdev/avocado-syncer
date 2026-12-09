@@ -2029,6 +2029,24 @@
     });
 
     $('#auth-save-server').addEventListener('click', handleAuthServerSave);
+    $('#auth-google').addEventListener('click', async () => {
+      const button = $('#auth-google');
+      setAuthError('');
+      button.disabled = true;
+      try {
+        const typedServer = $('#auth-server-url').value.trim();
+        if (typedServer && typedServer !== state.config?.serverUrl) state.config = await api.setServerUrl(typedServer);
+        setAuthNotice('Complete Google sign-in in your browser, then select Return to Avocado.');
+        const result = await api.loginWithGoogle();
+        state.me = result.user;
+        if (!state.me) throw new Error('The server did not return your account.');
+        await enterApp();
+      } catch (error) {
+        setAuthError(error.message || 'Google sign-in failed.');
+      } finally {
+        button.disabled = false;
+      }
+    });
 
     document.addEventListener('submit', (event) => {
       if (event.target.id === 'auth-form') handleAuthSubmit(event);

@@ -37,6 +37,10 @@ export function registerDashboardRoutes(app: FastifyInstance, googleSignIn: bool
     if (!googleSignIn) return reply.code(404).send({ detail: 'Google sign-in is unavailable.' });
     return sendPage(reply, pageHtml.replace('<body data-google-sign-in>', '<body data-google-sign-in data-android-google>'));
   });
+  app.get('/desktop-sign-in', async (_request, reply) => {
+    if (!googleSignIn) return reply.code(404).send({ detail: 'Google sign-in is unavailable.' });
+    return sendPage(reply, pageHtml.replace('<body data-google-sign-in>', '<body data-google-sign-in data-desktop-google>'));
+  });
   app.get('/avocado.css', async (_request, reply) => reply.header('Cache-Control', 'public, max-age=300').type('text/css; charset=utf-8').send(styles));
   app.get('/avocado.js', async (_request, reply) => reply.header('Cache-Control', 'public, max-age=300').type('application/javascript; charset=utf-8').send(script));
   app.get('/logo.svg', async (_request, reply) => reply.header('Cache-Control', 'public, max-age=3600').type('image/svg+xml; charset=utf-8').send(logo));

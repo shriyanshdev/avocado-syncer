@@ -14,6 +14,8 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const http = require('node:http');
+const { randomBytes, createHash } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { createCalling, normalizeCallingNumbers } = require('./calling');
 const { BRIDGE_URL, createLocalBridge } = require('./local-bridge');
@@ -54,6 +56,7 @@ let refreshInFlight = null;
 let notificationTimer = null;
 let voiceUser = null;
 let sessionGeneration = 0;
+let googleSignInPending = false;
 const localBridge = createLocalBridge({
   backend: app.isPackaged ? path.join(process.resourcesPath, 'backend') : path.join(__dirname, '..', '..', 'backend'),
   directory: path.join(app.getPath('userData'), 'local-sync')
@@ -626,6 +629,50 @@ function registerIpc() {
     });
     await applySession(data);
     return { user: data.user || (await apiFetch('/auth/me')) };
+  });
+
+  handle('auth:google', async () => {
+    if (googleSignInPending) throw new Error('Google sign-in is already in progress.');
+    const base = config.serverUrl;
+    if (new URL(base).protocol !== 'https:') throw new Error('Google sign-in requires an HTTPS sync server.');
+    googleSignInPending = true;
+    const verifier = randomBytes(32).toString('hex');
+    const challenge = createHash('sha256').update(verifier).digest('hex');
+    const generation = sessionGeneration;
+    let server;
+    try {
+      const code = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { server.close(); reject(new Error('Google sign-in timed out. Try again.')); }, 300000);
+        server = http.createServer((request, response) => {
+          const url = new URL(request.url, 'http://127.0.0.1');
+          const code = url.searchParams.get('code');
+          if (request.method !== 'GET' || url.pathname !== '/callback' || !/^[\w-]{43}$/.test(code || '')) {
+            response.writeHead(400).end('Invalid sign-in response.');
+            return;
+          }
+          response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+          response.end('Return to Avocado Desktop to finish signing in.');
+          clearTimeout(timer);
+          server.close();
+          resolve(code);
+        });
+        server.once('error', (error) => { clearTimeout(timer); reject(error); });
+        server.listen(0, '127.0.0.1', () => {
+          const url = new URL('/desktop-sign-in', base);
+          url.searchParams.set('challenge', challenge);
+          url.searchParams.set('port', String(server.address().port));
+          shell.openExternal(url.href).catch((error) => { clearTimeout(timer); server.close(); reject(error); });
+        });
+      });
+      if (config.serverUrl !== base || sessionGeneration !== generation) throw new Error('The sync server or session changed. Try again.');
+      const data = await sendJson('/auth/google/android/exchange', { method: 'POST', body: { code, verifier } });
+      if (config.serverUrl !== base || sessionGeneration !== generation) throw new Error('The sync server or session changed. Try again.');
+      await applySession(data);
+      return { user: data.user || await apiFetch('/auth/me') };
+    } finally {
+      if (server?.listening) server.close();
+      googleSignInPending = false;
+    }
   });
 
   handle('auth:logout', async () => {

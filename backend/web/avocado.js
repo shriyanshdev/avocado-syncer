@@ -2,8 +2,10 @@
 
 const byId = (id) => document.getElementById(id);
 const initialView = location.pathname.endsWith('/schedule') ? 'schedule' : 'overview';
-const androidGoogle = document.body.hasAttribute('data-android-google');
+const desktopGoogle = document.body.hasAttribute('data-desktop-google');
+const androidGoogle = document.body.hasAttribute('data-android-google') || desktopGoogle;
 const androidChallenge = androidGoogle ? new URLSearchParams(location.search).get('challenge') : null;
+const desktopPort = desktopGoogle ? new URLSearchParams(location.search).get('port') : null;
 const labels = { task: 'Task', meeting: 'Meeting', reminder: 'Reminder', follow_up: 'Follow-up' };
 const viewText = {
   overview: ['Overview', 'See what’s ahead and when your devices last synced.'],
@@ -17,6 +19,7 @@ const state = {
 };
 let formatter;
 let formatterZone;
+let partsFormatter = { zone: null, day: null, time: null };
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -35,6 +38,33 @@ function dateLabel(value) {
     });
   }
   return formatter.format(timestamp);
+}
+
+function timeParts(value) {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return null;
+  const zone = state.timezone || undefined;
+  if (partsFormatter.zone !== zone) {
+    partsFormatter = {
+      zone,
+      day: new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone }),
+      time: new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: zone })
+    };
+  }
+  return { day: partsFormatter.day.format(timestamp), time: partsFormatter.time.format(timestamp) };
+}
+
+function setPostmark(dateText, timeText, deviceText) {
+  byId('postmark-date').textContent = dateText;
+  byId('postmark-time').textContent = timeText;
+  byId('postmark-device').textContent = deviceText;
+}
+
+function updatePostmark(snapshot) {
+  if (!snapshot) return setPostmark('Not synced', 'Awaiting phone', 'Avocado Sync');
+  const parts = timeParts(snapshot.created_at);
+  setPostmark(parts ? parts.day : 'Synced', parts ? parts.time : dateLabel(snapshot.created_at),
+    snapshot.device?.name || 'Avocado phone');
 }
 
 function apiError(message, status) {
@@ -90,16 +120,27 @@ function list(container, entries, render, empty) {
 }
 
 function scheduleRow(item) {
-  const row = element('li', undefined, 'row');
-  const dates = [dateLabel(item.start), item.end && 'Ends ' + dateLabel(item.end)];
-  row.append(
-    element('strong', item.title || 'Untitled entry'),
-    element('span', [
-      labels[item.kind] || 'Entry', ...dates, item.source === 'call' ? 'Desktop call' : 'Phone plan',
-      item.done && 'Completed'
-    ].filter(Boolean).join(' · '), 'meta')
-  );
-  if (item.detail) row.append(element('p', item.detail));
+  const row = element('li', undefined, 'row entry');
+  const start = timeParts(item.start);
+  const time = element('div', undefined, 'entry-time');
+  if (start) {
+    time.append(element('span', start.day, 'entry-day'));
+    const hour = element('time', start.time, 'entry-hour');
+    hour.dateTime = item.start;
+    time.append(hour);
+  } else {
+    time.append(element('span', 'No date', 'entry-day'), element('span', '—', 'entry-hour'));
+  }
+  const body = element('div', undefined, 'entry-body');
+  body.append(element('strong', item.title || 'Untitled entry', 'entry-title'));
+  if (item.detail) body.append(element('p', item.detail));
+  const meta = element('div', undefined, 'entry-meta');
+  meta.append(element('span', labels[item.kind] || 'Entry', 'stamp stamp-' + (item.kind || 'entry')));
+  if (item.end) meta.append(element('span', 'Ends ' + dateLabel(item.end)));
+  meta.append(element('span', item.source === 'call' ? 'Desktop call' : 'Phone plan'));
+  if (item.done) meta.append(element('span', 'Completed', 'stamp stamp-done'));
+  body.append(meta);
+  row.append(time, body);
   return row;
 }
 
@@ -120,7 +161,7 @@ function renderOverview() {
   byId('snapshots-count').textContent = state.loaded ? state.snapshots.length : '—';
   list(byId('agenda'), agenda.slice(0, 5), scheduleRow, 'No upcoming items.');
   list(byId('activity'), state.snapshots.slice(0, 5), (snapshot) => {
-    const row = element('li', undefined, 'row');
+    const row = element('li', undefined, 'row sync-row');
     row.append(element('strong', snapshot.device?.name || 'Avocado phone'),
       element('time', dateLabel(snapshot.created_at), 'meta'));
     row.lastElementChild.dateTime = snapshot.created_at;
@@ -213,7 +254,7 @@ function selectView(view, focus = true) {
   const [title, description] = viewText[view];
   byId('page-title').textContent = title;
   byId('page-description').textContent = description;
-  byId('breadcrumb').textContent = title;
+  byId('breadcrumb').textContent = 'Avocado Sync / ' + title;
   if (focus) byId('page-title').focus();
   if (view === 'recordings') void loadRecordings();
 }
@@ -225,7 +266,6 @@ function showWorkspace() {
   byId('avatar').textContent = name.slice(0, 1).toUpperCase();
   byId('account-name').textContent = name;
   byId('account-mode').textContent = state.demo ? 'Sample data' : 'Avocado account';
-  byId('page-kicker').textContent = state.demo ? 'DEMO WORKSPACE' : 'YOUR SYNC WORKSPACE';
   byId('sign-out').textContent = state.demo ? 'Exit demo' : 'Sign out';
   byId('refresh').hidden = state.demo;
   byId('google-link').hidden = state.demo || !window.google?.accounts?.id;
@@ -248,11 +288,13 @@ function showWelcome(message = '') {
   byId('recordings-search').value = '';
   byId('kind').value = '';
   byId('sync-status').textContent = '';
-  byId('device-password-form').reset();
   byId('google-link-status').hidden = true;
+  byId('device-password-form').reset();
   byId('refresh').disabled = false;
   byId('breadcrumb').textContent = 'Avocado Sync';
   byId('welcome').hidden = false;
+  setPostmark('Not synced', 'Sign in to view', 'Avocado Sync');
+  setRegistration(false);
   authError(message);
   byId('email').focus();
 }
@@ -272,6 +314,7 @@ async function reload(quiet = false) {
     state.timezone = plan.timezone;
     state.snapshots = Array.isArray(history.snapshots) ? history.snapshots : [];
     state.loaded = true;
+    updatePostmark(state.snapshots[0]);
     renderOverview();
     renderSchedule();
     if (state.view === 'recordings') void loadRecordings();
@@ -327,9 +370,9 @@ async function handleGoogleCredential({ credential, state: action }) {
       const { code } = await api('auth/google', { auth: false, body: { credential, android_challenge: androidChallenge } });
       if (!/^[\w-]{43}$/.test(code)) throw new Error('Avocado returned an invalid sign-in code.');
       const returnLink = byId('android-google-return');
-      returnLink.href = 'avocado://sync/google?code=' + code;
+      returnLink.href = desktopGoogle ? 'http://127.0.0.1:' + desktopPort + '/callback?code=' + code : 'avocado://sync/google?code=' + code;
       returnLink.hidden = false;
-      byId('android-google-status').textContent = 'Google sign-in is complete. Return to the app to finish connecting sync.';
+      byId('android-google-status').textContent = 'Google sign-in is complete. Select Return to Avocado to finish connecting sync.';
       byId('google-sign-in').hidden = true;
       returnLink.focus();
     } catch (error) {
@@ -366,10 +409,11 @@ async function handleGoogleCredential({ credential, state: action }) {
 
 async function setupGoogleSignIn() {
   if (androidGoogle) {
-    byId('auth-title').textContent = 'Sign in to Avocado on Android';
-    byId('auth-copy').textContent = 'Choose your Google account to connect Avocado Cloud sync on this phone.';
+    byId('auth-title').textContent = desktopGoogle ? 'Sign in to Avocado Desktop' : 'Sign in to Avocado on Android';
+    byId('auth-copy').textContent = 'Choose your Google account to connect Avocado Cloud sync.';
     byId('android-google-actions').hidden = false;
     if (!/^[a-f0-9]{64}$/.test(androidChallenge ?? '')) throw new Error('Start Google sign-in from the Avocado app’s Sync screen.');
+    if (desktopGoogle && (!/^\d{1,5}$/.test(desktopPort ?? '') || Number(desktopPort) < 1024 || Number(desktopPort) > 65535)) throw new Error('Start Google sign-in from Avocado Desktop.');
   }
   const settings = await api('auth/google', { auth: false });
   if (!settings) return;
@@ -397,15 +441,19 @@ if (document.body.hasAttribute('data-google-sign-in')) {
   });
 }
 
-byId('auth-toggle').addEventListener('click', () => {
-  state.registration = !state.registration;
-  const title = state.registration ? 'Create an account' : 'Sign in';
+function setRegistration(registration) {
+  state.registration = registration;
+  const title = registration ? 'Create an account' : 'Sign in';
   byId('auth-title').textContent = title;
   byId('auth-submit').textContent = title;
-  byId('auth-toggle').textContent = state.registration ? 'Use an existing account' : 'Create a sync account';
-  byId('password').autocomplete = state.registration ? 'new-password' : 'current-password';
-  byId('password').minLength = state.registration ? 8 : 0;
+  byId('auth-toggle').textContent = registration ? 'Use an existing account' : 'Create a sync account';
+  byId('password').autocomplete = registration ? 'new-password' : 'current-password';
+  byId('password').minLength = registration ? 8 : 0;
   authError('');
+}
+
+byId('auth-toggle').addEventListener('click', () => {
+  setRegistration(!state.registration);
   byId('email').focus();
 });
 
@@ -442,6 +490,7 @@ byId('demo').addEventListener('click', () => {
     { title: 'Prepare partner questions', kind: 'task', start: startAt(28), source: 'mobile', done: false }
   ];
   state.snapshots = [{ id: 'demo', device: { name: 'Android phone' }, created_at: startAt(-1) }];
+  state.timezone = null;
   state.recordings = [{
     title: 'Launch planning call', caller_name: 'Maya', started_at: startAt(-2),
     summary: 'Maya requested a review of the launch plan before the partner meeting.',
@@ -449,6 +498,7 @@ byId('demo').addEventListener('click', () => {
       { speaker: 'You', text: 'I’ll send the notes first so we can focus on decisions.' }]
   }];
   showWorkspace();
+  updatePostmark(state.snapshots[0]);
   byId('sync-status').textContent = 'Sample data for previewing the dashboard.';
 });
 

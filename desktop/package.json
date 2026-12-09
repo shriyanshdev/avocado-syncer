@@ -48,7 +48,7 @@
           "package.json",
           "dist/application.js",
           "dist/config.js",
-          "web/*",
+          "web/**/*",
           "dist/db/**/*.js",
           "dist/lib/**/*.js",
           "dist/routes/**/*.js"

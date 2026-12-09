@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('avocado', {
   setNotificationsEnabled: (enabled) => invoke('config:set-notifications', { enabled: Boolean(enabled) }),
   register: (input) => invoke('auth:register', input || {}),
   login: (input) => invoke('auth:login', input || {}),
+  loginWithGoogle: () => invoke('auth:google'),
   logout: () => invoke('auth:logout'),
   getMe: () => invoke('auth:me'),
   getLatest: () => invoke('sync:latest'),
