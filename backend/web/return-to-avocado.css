@@ -1,0 +1,82 @@
+:root {
+  color-scheme: light;
+  font: 1rem/1.55 "Segoe UI", system-ui, sans-serif;
+  color: #22382e;
+  background: #fcf8ed;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  min-block-size: 100vh;
+  min-block-size: 100svh;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+}
+
+.return-card {
+  inline-size: min(100%, 32rem);
+  padding: clamp(1.5rem, 6vw, 3rem);
+  border: 1px solid #ddd4c1;
+  border-radius: 1.25rem;
+  background: #fffdf6;
+  box-shadow: 0 1rem 3rem #22382e12;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding-block-end: 1rem;
+  border-block-end: 1px solid #ddd4c1;
+  font-weight: 700;
+}
+
+.brand img {
+  object-fit: contain;
+  border-radius: 0.65rem;
+  background: #f6df80;
+  padding: 0.2rem;
+}
+
+h1 {
+  font: 400 clamp(2.125rem, 6vw, 3rem)/1.1 Georgia, serif;
+  margin: 1.5rem 0 0.75rem;
+}
+
+p { margin: 0 0 1.5rem; }
+
+.return-button {
+  display: grid;
+  place-items: center;
+  min-block-size: 3rem;
+  padding: 0.65rem 1rem;
+  border-radius: 0.6rem;
+  background: #315b42;
+  color: #fffdf6;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.return-button:hover { background: #22382e; }
+
+.help {
+  margin: 0.75rem 0 1.25rem;
+  font-size: 0.9rem;
+  color: #52655a;
+}
+
+.dashboard-link {
+  color: #315b42;
+  text-underline-offset: 0.2em;
+}
+
+a:focus-visible {
+  outline: 2px solid #315b42;
+  outline-offset: 4px;
+}
+
+[hidden] { display: none; }

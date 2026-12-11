@@ -381,12 +381,9 @@ async function handleGoogleCredential({ credential, state: action }) {
     try {
       const { code } = await api('auth/google', { auth: false, body: { credential, android_challenge: androidChallenge } });
       if (!/^[\w-]{43}$/.test(code)) throw new Error('Avocado returned an invalid sign-in code.');
-      const returnLink = byId('android-google-return');
-      returnLink.href = desktopGoogle ? 'http://127.0.0.1:' + desktopPort + '/callback?code=' + code : 'avocado://sync/google?code=' + code;
-      returnLink.hidden = false;
-      byId('android-google-status').textContent = 'Google sign-in is complete. Select Return to Avocado to finish connecting sync.';
-      byId('google-sign-in').hidden = true;
-      returnLink.focus();
+      const handoff = new URLSearchParams({ code, device: desktopGoogle ? 'desktop' : 'android' });
+      if (desktopGoogle) handoff.set('port', desktopPort);
+      location.replace('/return-to-avocado#' + handoff);
     } catch (error) {
       message.textContent = error.message;
       message.hidden = false;
@@ -424,6 +421,9 @@ async function setupGoogleSignIn() {
     byId('auth-title').textContent = desktopGoogle ? 'Sign in to Avocado Desktop' : 'Sign in to Avocado on Android';
     byId('auth-copy').textContent = 'Choose your Google account to connect Avocado Cloud sync.';
     byId('android-google-actions').hidden = false;
+    byId('android-google-status').textContent = desktopGoogle
+      ? 'Choose your Google account to connect this PC.'
+      : 'Choose your Google account to connect this phone.';
     if (!/^[a-f0-9]{64}$/.test(androidChallenge ?? '')) throw new Error('Start Google sign-in from the Avocado app’s Sync screen.');
     if (desktopGoogle && (!/^\d{1,5}$/.test(desktopPort ?? '') || Number(desktopPort) < 1024 || Number(desktopPort) > 65535)) throw new Error('Start Google sign-in from Avocado Desktop.');
   }
