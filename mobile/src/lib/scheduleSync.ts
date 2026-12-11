@@ -3,12 +3,35 @@ import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { useStore } from '../store/useStore';
 import type { ScheduleItem } from '../types';
-import { authed, normalizeBaseUrl } from './sync';
+import { authed, normalizeBaseUrl, SyncError } from './sync';
 
 interface Feed {
   account_id: string;
   items: ScheduleItem[];
   next_cursor?: string;
+}
+
+interface CallChanges {
+  account_id: string;
+  items: ScheduleItem[];
+  cursor: string | null;
+  reset: boolean;
+  has_more: boolean;
+}
+
+async function readLegacyCalls(base: string, accountId: string): Promise<ScheduleItem[]> {
+  const items: ScheduleItem[] = [];
+  let cursor: string | undefined;
+  do {
+    const path = '/schedule?paged=1' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+    const page = await authed<Feed>(base, path, { timeoutMs: 12000 });
+    if (page.account_id !== accountId || (cursor && page.next_cursor === cursor)) {
+      throw new Error('Could not load the complete schedule.');
+    }
+    items.push(...page.items.filter((item) => item.source === 'call'));
+    cursor = page.next_cursor;
+  } while (cursor);
+  return items;
 }
 
 export const useCallScheduleStatus = create<{ status: string }>(() => ({ status: '' }));
@@ -68,37 +91,64 @@ export function useScheduleSync() {
     const [base, accountId] = JSON.parse(link) as [string, string];
     let active = true;
     let running = false;
+    let runAgain = false;
+    let legacyServer = false;
     let uploaded = '';
     let refreshes = 0;
     let pending: ReturnType<typeof setTimeout>;
+    const isCurrent = () => active && activeScheduleLink(useStore.getState()) === link;
+    const saveCalls = (items: ScheduleItem[], cursor?: string | null) => {
+      if (!isCurrent()) return;
+      items.sort((a, b) => (a.start ? Date.parse(a.start) : Infinity) - (b.start ? Date.parse(b.start) : Infinity));
+      const cached = useStore.getState().callSchedule;
+      if (cached?.link !== link || cached.cursor !== cursor || JSON.stringify(cached.items) !== JSON.stringify(items)) {
+        useStore.setState({ callSchedule: { link, items, cursor } });
+      }
+    };
+    const pullCalls = async () => {
+      for (let pageIndex = 0; pageIndex < 10 && isCurrent(); pageIndex++) {
+        const cached = useStore.getState().callSchedule;
+        const cursor = cached?.link === link ? cached.cursor : null;
+        const path = '/schedule/calls' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '');
+        const page = await authed<CallChanges>(base, path, { timeoutMs: 12000 });
+        if (page.account_id !== accountId || (page.has_more && (!page.cursor || page.cursor === cursor))) {
+          throw new Error('Could not load the complete schedule.');
+        }
+        if (!page.reset && !page.items.length) return;
+        const existing = !page.reset && cached?.link === link ? cached.items : [];
+        const items = new Map(existing.map((item) => [item.id, item]));
+        for (const item of page.items) items.set(item.id, item);
+        saveCalls([...items.values()], page.cursor);
+        if (!page.has_more) return;
+      }
+    };
     const run = async () => {
-      if (!active || running || AppState.currentState === 'background' || activeScheduleLink(useStore.getState()) !== link) return;
+      if (!isCurrent() || AppState.currentState === 'background') return;
+      if (running) {
+        runAgain = true;
+        return;
+      }
       running = true;
       try {
         const plan = phonePlan(useStore.getState(), accountId);
         const contents = JSON.stringify(plan);
         // Re-publish periodically so a restarted or restored server can recover the phone plan.
         const push = contents !== uploaded || refreshes >= 20;
-        const feed = push
-          ? await authed<Feed>(base, '/schedule/mobile?paged=1', { method: 'POST', body: plan, timeoutMs: 12000 })
-          : await authed<Feed>(base, '/schedule?paged=1', { timeoutMs: 12000 });
-        let cursor = feed.next_cursor;
-        while (cursor) {
-          const page = await authed<Feed>(base, '/schedule?paged=1&cursor=' + encodeURIComponent(cursor), { timeoutMs: 12000 });
-          if (page.account_id !== accountId || page.next_cursor === cursor) throw new Error('Could not load the complete schedule.');
-          feed.items.push(...page.items);
-          cursor = page.next_cursor;
+        if (push) {
+          await authed(base, '/schedule/mobile?paged=1&ack=1', { method: 'POST', body: plan, timeoutMs: 12000 });
+          uploaded = contents;
         }
-        if (!active || activeScheduleLink(useStore.getState()) !== link) return;
-        if (feed.account_id !== accountId) throw new Error('Sign in again to sync with this account.');
-        uploaded = contents;
         refreshes = push ? 0 : refreshes + 1;
-        const items = feed.items.filter((item) => item.source === 'call').sort((a, b) =>
-          (a.start ? Date.parse(a.start) : Infinity) - (b.start ? Date.parse(b.start) : Infinity));
-        const cached = useStore.getState().callSchedule;
-        if (cached?.link !== link || JSON.stringify(cached.items) !== JSON.stringify(items)) {
-          useStore.setState({ callSchedule: { link, items } });
+        if (!legacyServer) {
+          try {
+            await pullCalls();
+          } catch (error) {
+            if (!(error instanceof SyncError) || error.status !== 404) throw error;
+            legacyServer = true;
+          }
         }
+        if (legacyServer && isCurrent()) saveCalls(await readLegacyCalls(base, accountId));
+        if (!isCurrent()) return;
         useCallScheduleStatus.setState({ status: 'Last synced at ' + new Date().toLocaleTimeString() });
       } catch (error) {
         if (active) useCallScheduleStatus.setState({
@@ -106,6 +156,10 @@ export function useScheduleSync() {
         });
       } finally {
         running = false;
+        if (runAgain) {
+          runAgain = false;
+          void run();
+        }
       }
     };
     const unsubscribe = useStore.subscribe((state, prior) => {

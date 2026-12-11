@@ -53,6 +53,13 @@ export const SCHEMA_STATEMENTS: string[] = [
     payload TEXT NOT NULL,
     PRIMARY KEY (user_id, source_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS schedule_delivery (
+    user_id TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY (user_id, source_id),
+    UNIQUE (user_id, revision)
+  )`,
   `CREATE TABLE IF NOT EXISTS audit_events (
     id TEXT PRIMARY KEY,
     user_id TEXT,
@@ -68,7 +75,7 @@ export const SCHEMA_STATEMENTS: string[] = [
   )`
 ];
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 6;
 
 export async function ensureSchema(db: Database): Promise<void> {
   for (const statement of SCHEMA_STATEMENTS) {

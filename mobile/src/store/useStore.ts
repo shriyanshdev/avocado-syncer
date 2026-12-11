@@ -107,7 +107,7 @@ export interface AppState {
   assistantMessages: AssistantMessage[];
   snapshots: SnapshotMeta[];
   syncAccount: SyncAccount | null;
-  callSchedule: { link: string; items: ScheduleItem[] } | null;
+  callSchedule: { link: string; items: ScheduleItem[]; cursor?: string | null } | null;
 }
 
 export interface AppActions {
@@ -478,7 +478,12 @@ function normalizePersistedState(persisted: unknown, current: AppStore): AppStor
     snapshots: Array.isArray(saved.snapshots) ? (saved.snapshots as SnapshotMeta[]) : current.snapshots,
     syncAccount: (recordOf(saved.syncAccount) as SyncAccount | null) ?? current.syncAccount,
     callSchedule: callSchedule && typeof callSchedule.link === 'string'
-      ? { link: callSchedule.link, items: normalizeList(callSchedule.items, normalizeCallEntry) }
+      ? {
+        link: callSchedule.link,
+        items: normalizeList(callSchedule.items, normalizeCallEntry),
+        cursor: typeof callSchedule.cursor === 'string' && /^[1-9]\d{0,9}:[0-9a-f-]{36}$/i.test(callSchedule.cursor)
+          ? callSchedule.cursor : undefined,
+      }
       : null,
   };
 }

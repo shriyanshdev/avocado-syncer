@@ -76,9 +76,48 @@ export async function registerScheduleRoutes(app: FastifyInstance, { db, config 
     return page;
   });
 
+  const changesQuery = z.object({
+    cursor: z.string().regex(/^[1-9]\d{0,9}:[0-9a-f-]{36}$/i).optional()
+  });
+  app.get('/api/v1/schedule/calls', async (request, reply) => {
+    const user = await requireUser(request, reply, db, config);
+    if (!user) return;
+    const parsed = changesQuery.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ detail: 'Invalid call schedule cursor.' });
+    await db.indexScheduleCalls(user.id);
+    const cursor = parsed.data.cursor;
+    const [revisionText, sourceId] = cursor?.split(':') ?? [];
+    const revision = Number(revisionText ?? 0);
+    const anchor = sourceId && revision <= 2147483647 ? await db.get(
+      'SELECT 1 FROM schedule_delivery WHERE user_id = ? AND revision = ? AND source_id = ?',
+      [user.id, revision, sourceId]
+    ) : null;
+    const reset = !anchor;
+    const rows = await db.all<{ revision: number; source_id: string; payload: string }>(
+      `SELECT delivery.revision, delivery.source_id, feed.payload
+       FROM schedule_delivery AS delivery
+       JOIN schedule_feeds AS feed ON feed.user_id = delivery.user_id AND feed.source_id = delivery.source_id
+       WHERE delivery.user_id = ? AND delivery.revision > ?
+       ORDER BY delivery.revision LIMIT 101`,
+      [user.id, reset ? 0 : revision]
+    );
+    const page = rows.slice(0, 100);
+    const last = page.at(-1);
+    reply.header('Cache-Control', 'no-store');
+    return {
+      account_id: user.id,
+      reset,
+      items: page.map((row) => ({ ...unpack<Entry>(row.payload), source: 'call' })),
+      cursor: last ? `${last.revision}:${last.source_id}` : reset ? null : cursor,
+      has_more: rows.length > page.length
+    };
+  });
+
   app.post('/api/v1/schedule/mobile', async (request, reply) => {
     const user = await requireUser(request, reply, db, config);
     if (!user) return;
+    const parsedQuery = query.extend({ ack: z.literal('1').optional() }).safeParse(request.query);
+    if (!parsedQuery.success) return reply.code(400).send({ detail: 'Invalid schedule query.' });
     const parsed = phone.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ detail: 'The phone schedule contains invalid entries or dates.' });
     if (parsed.data.account_id !== user.id) return reply.code(403).send({ detail: 'The phone is signed in to a different account.' });
@@ -90,9 +129,8 @@ export async function registerScheduleRoutes(app: FastifyInstance, { db, config 
       `INSERT INTO schedule_feeds (user_id, source_id, payload) VALUES (?, ?, ?)
        ON CONFLICT (user_id, source_id) DO UPDATE SET payload = excluded.payload`, [user.id, 'mobile', payload]
     );
+    if (parsedQuery.data.ack) return reply.code(204).send();
     const page = await feed(user.id);
-    const parsedQuery = query.safeParse(request.query);
-    if (!parsedQuery.success) return reply.code(400).send({ detail: 'Invalid schedule cursor.' });
     if (!parsedQuery.data.paged && page.next_cursor !== undefined) return reply.code(413).send({ detail: 'Schedule saved. Update your app to load it in pages.' });
     return page;
   });

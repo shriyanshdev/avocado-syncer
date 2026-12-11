@@ -194,6 +194,58 @@ test('large schedules are paged without losing call entries', async () => {
     cursor = page.next_cursor || '';
   } while (cursor);
   assert.deepEqual(found.sort(), [...ids, ...mobileIds].sort());
+  const delivered: string[] = [];
+  let checkpoint: string | null = null;
+  for (let index = 0; index < 3; index++) {
+    const suffix = checkpoint ? '?cursor=' + encodeURIComponent(checkpoint) : '';
+    const response = await app.inject({ url: '/api/v1/schedule/calls' + suffix, headers: auth(session) });
+    assert.equal(response.statusCode, 200);
+    const page = response.json();
+    assert.equal(page.has_more, index < 2);
+    assert.ok(page.items.length <= 100);
+    delivered.push(...page.items.map((entry: { id: string }) => entry.id));
+    checkpoint = page.cursor;
+  }
+  assert.deepEqual(delivered.sort(), ids.sort());
+});
+
+test('call changes resume after a cursor and survive retries and concurrent readers', async () => {
+  const owner = await createAccount();
+  const other = await createAccount();
+  const base = '/api/v1/schedule';
+  const item = { kind: 'task', title: 'Call follow-up', detail: '', start: null, end: null, done: false };
+  const highId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  const lowId = '00000000-0000-4000-8000-000000000001';
+  const post = (id: string) => app.inject({ method: 'POST', url: base + '/call', headers: auth(owner), payload: { item: { ...item, id } } });
+  const get = async (session: Session, cursor?: string) => {
+    const url = base + '/calls' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '');
+    const response = await app.inject({ url, headers: auth(session) });
+    assert.equal(response.statusCode, 200);
+    return response.json();
+  };
+  assert.equal((await app.inject({ url: base + '/calls' })).statusCode, 401);
+  assert.equal((await post(highId)).statusCode, 204);
+  const initial = await get(owner);
+  assert.equal(initial.reset, true);
+  assert.equal(initial.items[0].id, highId);
+  assert.equal((await post(lowId)).statusCode, 204);
+  assert.equal((await post(lowId)).statusCode, 204);
+  const [left, right] = await Promise.all([get(owner, initial.cursor), get(owner, initial.cursor)]);
+  assert.deepEqual(left, right);
+  assert.equal(left.reset, false);
+  assert.deepEqual(left.items, [{ ...item, id: lowId, source: 'call' }]);
+  assert.deepEqual((await get(owner, left.cursor)).items, []);
+  assert.equal((await get(owner, '99:' + highId)).reset, true);
+  const foreign = await get(other, left.cursor);
+  assert.equal(foreign.reset, true);
+  assert.deepEqual(foreign.items, []);
+
+  const plan = { account_id: owner.user.id, timezone: 'UTC', items: [{ ...item, id: 'phone-task' }] };
+  const push = (query: string, payload: typeof plan) => app.inject({ method: 'POST', url: base + '/mobile?' + query, headers: auth(owner), payload });
+  assert.equal((await push('ack=1', plan)).statusCode, 204);
+  assert.equal((await push('ack=invalid', { ...plan, items: [] })).statusCode, 400);
+  const legacy = await app.inject({ url: base, headers: auth(owner) });
+  assert.ok(legacy.json().items.some((entry: { id: string }) => entry.id === 'phone-task'));
 });
 
 test('the dashboard shell is public while sync data requires an account', async () => {

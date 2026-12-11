@@ -17,11 +17,27 @@ export interface Database {
   run(sql: string, params?: DbValue[]): Promise<void>;
   /** Execute one or more statements with no parameters. */
   exec(sql: string): Promise<void>;
+  indexScheduleCalls(userId: string): Promise<void>;
   rotateToken(hash: string, id: string, newHash: string, now: string, expires: string): Promise<Rotation>;
   createSessionToken(userId: string, expectedHash: string, id: string, tokenHash: string, expires: string, now: string): Promise<boolean>;
   changePassword(userId: string, expectedHash: string, passwordHash: string, now: string): Promise<boolean>;
   close(): Promise<void>;
 }
+
+// Number only committed calls, under a per-account lock in PostgreSQL.
+// This also picks up records created before the incremental API existed.
+const indexScheduleCallsSql = `
+  INSERT INTO schedule_delivery (user_id, source_id, revision)
+  SELECT feed.user_id, feed.source_id,
+    (SELECT COALESCE(MAX(revision), 0) FROM schedule_delivery WHERE user_id = ?)
+      + ROW_NUMBER() OVER (ORDER BY feed.source_id)
+  FROM schedule_feeds AS feed
+  WHERE feed.user_id = ? AND feed.source_id <> 'mobile'
+    AND NOT EXISTS (
+      SELECT 1 FROM schedule_delivery AS indexed
+      WHERE indexed.user_id = feed.user_id AND indexed.source_id = feed.source_id
+    )
+`;
 
 function sqlitePath(databaseUrl: string): string {
   if (databaseUrl === 'sqlite://:memory:') return ':memory:';
@@ -65,6 +81,10 @@ class SqliteDatabase implements Database {
 
   async exec(sql: string): Promise<void> {
     this.db.exec(sql);
+  }
+
+  async indexScheduleCalls(userId: string): Promise<void> {
+    this.db.prepare(indexScheduleCallsSql).run(userId, userId);
   }
 
   async rotateToken(hash: string, id: string, newHash: string, now: string, expires: string): Promise<Rotation> {
@@ -146,6 +166,21 @@ class PostgresDatabase implements Database {
 
   async exec(sql: string): Promise<void> {
     await this.pool.query(sql);
+  }
+
+  async indexScheduleCalls(userId: string): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+      await client.query(toPostgresPlaceholders(indexScheduleCallsSql), [userId, userId]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async rotateToken(hash: string, id: string, newHash: string, now: string, expires: string): Promise<Rotation> {
